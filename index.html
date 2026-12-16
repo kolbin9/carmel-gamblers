@@ -1185,17 +1185,23 @@
           const isLocked = m.status !== 'upcoming';
           const submittedCount = Object.keys(m.predictions).length;
 
-          const scoreBoxStyle = m.status === 'live'
-            ? 'background:var(--red-soft);border-color:var(--red-border);color:var(--red-text)'
-            : (hasSaved && !isDirty
-              ? 'background:var(--green-soft);border-color:var(--green-border);color:var(--green-text)'
-              : 'background:var(--bg-sub);border-color:var(--border-sub);color:var(--text-main)');
+          const homeLiveOutcome = (m.status === 'live' || m.status === 'finished') ? getViewerMatchOutcome(m) : null;
+          const homeCardBorder = m.status === 'live' && homeLiveOutcome ? getOutcomeFrameStyle(homeLiveOutcome, false) : '';
 
-          const homeLiveOutcome = m.status === 'live' ? getViewerMatchOutcome(m) : null;
-          const homeCardBorder = homeLiveOutcome ? getOutcomeFrameStyle(homeLiveOutcome, false) : '';
+          const scoreBoxStyle = homeLiveOutcome
+            ? (homeLiveOutcome.type === 'exact'
+              ? 'background:#2563EB;border-color:#2563EB;color:#FFFFFF'
+              : (homeLiveOutcome.type === 'dir'
+                ? 'background:#15803D;border-color:#15803D;color:#FFFFFF'
+                : 'background:#DC2626;border-color:#DC2626;color:#FFFFFF'))
+            : (m.status === 'live'
+              ? 'background:var(--red-soft);border-color:var(--red-border);color:var(--red-text)'
+              : (hasSaved && !isDirty
+                ? 'background:var(--green-soft);border-color:var(--green-border);color:var(--green-text)'
+                : 'background:var(--bg-sub);border-color:var(--border-sub);color:var(--text-main)'));
 
           html += `
-            <article class="surface-card rounded-2xl p-3.5 ${!homeLiveOutcome && m.featured ? 'ring-1 ring-[#16A34A]/45' : ''}" style="${homeCardBorder}">
+            <article class="surface-card rounded-2xl p-3.5 ${!homeCardBorder && m.featured ? 'ring-1 ring-[#16A34A]/45' : ''}" style="${homeCardBorder}">
               <div class="flex items-center justify-between gap-2 mb-3">
                 <div class="flex items-center gap-1.5 min-w-0">
                   ${m.featured ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold shrink-0" style="background:var(--green-soft);color:var(--green-text)">משחק מרכזי</span>' : ''}
@@ -1697,6 +1703,15 @@
         : 'border:2px solid #DC2626;box-shadow:0 3px 12px rgba(220,38,38,0.14);';
     }
 
+    function getOutcomePillBg(outcome, isFin = false) {
+      if (outcome) {
+        if (outcome.type === 'exact') return 'bg-[#2563EB] text-white';
+        if (outcome.type === 'dir') return 'bg-[#15803D] text-white';
+        return 'bg-[#DC2626] text-white';
+      }
+      return isFin ? 'bg-[#15803D] text-white' : 'bg-[#334155] text-white';
+    }
+
     // ---------------- TAB 2: ניחושי החבר׳ה ----------------
     function renderFriendsTab() {
       const rounds = [...new Set(state.matches.map(m => m.round))].sort((a, b) => a - b);
@@ -1724,6 +1739,7 @@
         const shortTime = m.tbdTime ? 'שעה תיקבע' : (m.dateLabel.split('·')[1] || m.dateLabel).trim();
         const shortDay = (m.dateLabel.split('·')[0] || '').trim();
         const viewerOutcome = getViewerMatchOutcome(m);
+        const pillColor = getOutcomePillBg(viewerOutcome, isFin);
 
         if (active) {
           const borderStyle = viewerOutcome
@@ -1737,11 +1753,9 @@
               ? `<span class="text-[11px] font-extrabold" style="color:var(--green-text)">הסתיים · מחזור ${m.round}</span>`
               : `<span class="text-[11px] font-bold" style="color:var(--text-muted)">${shortDay} · ${shortTime}</span>`);
 
-          const scorePill = isLive
-            ? `<div class="inline-flex items-center justify-center min-w-[96px] px-4 py-1.5 rounded-xl bg-[#DC2626] text-white text-base font-black tabular-nums shadow-sm" dir="ltr">${m.result.away} : ${m.result.home}</div>`
-            : (isFin
-              ? `<div class="inline-flex items-center justify-center min-w-[96px] px-4 py-1.5 rounded-xl bg-[#15803D] text-white text-base font-black tabular-nums shadow-sm" dir="ltr">${m.result.away} : ${m.result.home}</div>`
-              : `<div class="inline-flex items-center justify-center gap-1.5 min-w-[110px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)"><span>🔒</span><span>${predCount}/7 ניחשו</span></div>`);
+          const scorePill = (isLive || isFin)
+            ? `<div class="inline-flex items-center justify-center min-w-[96px] px-4 py-1.5 rounded-xl ${pillColor} text-base font-black tabular-nums shadow-sm" dir="ltr">${m.result.away} : ${m.result.home}</div>`
+            : `<div class="inline-flex items-center justify-center gap-1.5 min-w-[110px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)"><span>🔒</span><span>${predCount}/7 ניחשו</span></div>`;
 
           return `
             <div data-active-match="1" class="shrink-0 w-[232px] rounded-2xl p-3 flex flex-col justify-between transition snap-center" style="background:var(--bg-card);${borderStyle}">
@@ -1768,12 +1782,10 @@
           `;
         }
 
-        // Adjacent compact preview card (Tiko-inspired staggered crests + score/time pill + viewer-outcome border if live/finished)
-        const miniPill = isLive
-          ? `<div class="min-w-[68px] px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-xs font-black tabular-nums text-center" dir="ltr">${m.result.away} : ${m.result.home}</div>`
-          : (isFin
-            ? `<div class="min-w-[68px] px-2.5 py-1 rounded-lg bg-[#15803D] text-white text-xs font-black tabular-nums text-center" dir="ltr">${m.result.away} : ${m.result.home}</div>`
-            : `<div class="min-w-[68px] px-2 py-1 rounded-lg surface-sub text-[11px] font-extrabold text-center tabular-nums" style="color:var(--text-body)">${shortTime}</div>`);
+        // Adjacent compact preview card (Tiko-inspired staggered crests + score/time pill + viewer-outcome border & score color if live/finished)
+        const miniPill = (isLive || isFin)
+          ? `<div class="min-w-[68px] px-2.5 py-1 rounded-lg ${pillColor} text-xs font-black tabular-nums text-center" dir="ltr">${m.result.away} : ${m.result.home}</div>`
+          : `<div class="min-w-[68px] px-2 py-1 rounded-lg surface-sub text-[11px] font-extrabold text-center tabular-nums" style="color:var(--text-body)">${shortTime}</div>`;
 
         const adjBorder = viewerOutcome
           ? getOutcomeFrameStyle(viewerOutcome, false)
