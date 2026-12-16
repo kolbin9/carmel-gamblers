@@ -1667,7 +1667,11 @@
     // ---------------- TAB 2: ניחושי החבר׳ה ----------------
     function renderFriendsTab() {
       const rounds = [...new Set(state.matches.map(m => m.round))].sort((a, b) => a - b);
-      const rMatches = state.matches.filter(m => m.round === state.friendsRoundFilter);
+      const rawMatches = state.matches.filter(m => m.round === state.friendsRoundFilter);
+      // Prioritize live matches first, then finished, then upcoming
+      const statusWeight = s => s === 'live' ? 0 : s === 'finished' ? 1 : 2;
+      const rMatches = [...rawMatches].sort((a, b) => statusWeight(a.status) - statusWeight(b.status));
+
       let match = rMatches.find(m => m.id === state.selectedFriendMatchId) || rMatches[0] || state.matches[0];
       state.selectedFriendMatchId = match.id;
       const hasKickedOff = match.status === 'live' || match.status === 'finished';
@@ -1678,13 +1682,75 @@
         </button>
       `).join('');
 
-      const matchChips = rMatches.map(m => {
+      // Hero stage match carousel (selected match gets big stage; neighbors sit cleanly beside it)
+      const stageCards = rMatches.map(m => {
         const active = m.id === match.id;
+        const isLive = m.status === 'live';
+        const isFin = m.status === 'finished';
+        const predCount = Object.keys(m.predictions || {}).length;
+        const shortTime = m.tbdTime ? 'שעה תיקבע' : (m.dateLabel.split('·')[1] || m.dateLabel).trim();
+        const shortDay = (m.dateLabel.split('·')[0] || '').trim();
+
+        if (active) {
+          const borderStyle = isLive
+            ? 'border:2px solid #EF4444;box-shadow:0 6px 20px rgba(239,68,68,0.16);'
+            : 'border:2px solid #16A34A;box-shadow:0 6px 20px rgba(22,163,74,0.13);';
+          const topBadge = isLive
+            ? `<span class="inline-flex items-center gap-1 text-[11px] font-black text-[#EF4444]"><span class="w-1.5 h-1.5 rounded-full bg-[#EF4444] animate-pulse"></span>חי · ${m.minute || "64'"}</span>`
+            : (isFin
+              ? `<span class="text-[11px] font-extrabold" style="color:var(--green-text)">הסתיים · מחזור ${m.round}</span>`
+              : `<span class="text-[11px] font-bold" style="color:var(--text-muted)">${shortDay} · ${shortTime}</span>`);
+
+          const scorePill = isLive
+            ? `<div class="inline-flex items-center justify-center min-w-[96px] px-4 py-1.5 rounded-xl bg-[#DC2626] text-white text-base font-black tabular-nums shadow-sm" dir="ltr">${m.result.away} : ${m.result.home}</div>`
+            : (isFin
+              ? `<div class="inline-flex items-center justify-center min-w-[96px] px-4 py-1.5 rounded-xl bg-[#15803D] text-white text-base font-black tabular-nums shadow-sm" dir="ltr">${m.result.away} : ${m.result.home}</div>`
+              : `<div class="inline-flex items-center justify-center gap-1.5 min-w-[110px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)"><span>🔒</span><span>${predCount}/7 ניחשו</span></div>`);
+
+          return `
+            <div data-active-match="1" class="shrink-0 w-[232px] rounded-2xl p-3 flex flex-col justify-between transition snap-center" style="background:var(--bg-card);${borderStyle}">
+              <div class="flex items-center justify-between gap-1.5 mb-2">
+                ${topBadge}
+                ${isMainAdmin() ? `<button onclick="event.stopPropagation();openAdminScoreModal('${m.id}')" class="text-[10px] font-extrabold px-2 py-0.5 rounded-md transition" style="background:var(--bg-sub);color:var(--green-text)">${isLive || isFin ? 'עדכן' : 'מנהל'}</button>` : `<span class="text-[10px] font-semibold" style="color:var(--text-faint)">${m.stadium || ''}</span>`}
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 items-start my-1">
+                <div class="flex flex-col items-center text-center min-w-0">
+                  ${teamCrest(m.home, 42)}
+                  <span class="mt-1.5 text-[11px] font-extrabold leading-tight line-clamp-2" style="color:var(--text-main)">${TEAMS[m.home].name}</span>
+                </div>
+                <div class="flex flex-col items-center text-center min-w-0">
+                  ${teamCrest(m.away, 42)}
+                  <span class="mt-1.5 text-[11px] font-extrabold leading-tight line-clamp-2" style="color:var(--text-main)">${TEAMS[m.away].name}</span>
+                </div>
+              </div>
+
+              <div class="mt-2.5 pt-2 flex justify-center" style="border-top:1px solid var(--border-card)">
+                ${scorePill}
+              </div>
+            </div>
+          `;
+        }
+
+        // Adjacent compact preview card (Tiko-inspired staggered crests + score/time pill)
+        const miniPill = isLive
+          ? `<div class="min-w-[68px] px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-xs font-black tabular-nums text-center" dir="ltr">${m.result.away} : ${m.result.home}</div>`
+          : (isFin
+            ? `<div class="min-w-[68px] px-2.5 py-1 rounded-lg bg-[#15803D] text-white text-xs font-black tabular-nums text-center" dir="ltr">${m.result.away} : ${m.result.home}</div>`
+            : `<div class="min-w-[68px] px-2 py-1 rounded-lg surface-sub text-[11px] font-extrabold text-center tabular-nums" style="color:var(--text-body)">${shortTime}</div>`);
+
         return `
-          <button onclick="selectFriendMatch('${m.id}')" class="shrink-0 px-2.5 py-1.5 rounded-xl border transition flex items-center gap-1.5" style="${active ? 'background:var(--green-soft);border-color:var(--green-border);color:var(--text-main)' : 'background:var(--bg-card);border-color:var(--border-card);color:var(--text-muted)'}">
-            ${teamCrest(m.home, 20)}
-            <span class="text-[11px] font-bold whitespace-nowrap">${TEAMS[m.home].short} - ${TEAMS[m.away].short}</span>
-            ${teamCrest(m.away, 20)}
+          <button onclick="selectFriendMatch('${m.id}')" class="shrink-0 w-[132px] rounded-2xl p-2.5 flex flex-col justify-between transition hover:opacity-100 opacity-90 snap-center" style="background:var(--bg-card);border:1px solid var(--border-card);box-shadow:var(--card-shadow)">
+            <div class="w-full text-center text-[10px] font-bold truncate" style="color:${isLive ? '#EF4444' : 'var(--text-faint)'}">
+              ${isLive ? `🔴 חי · ${m.minute || "64'"}` : (isFin ? 'הסתיים' : shortDay)}
+            </div>
+
+            <div class="relative w-full h-[66px] my-1">
+              <div class="absolute top-0 right-1.5">${teamCrest(m.home, 34)}</div>
+              <div class="absolute bottom-0 left-1.5">${teamCrest(m.away, 34)}</div>
+            </div>
+
+            <div class="w-full flex justify-center mt-1">${miniPill}</div>
           </button>
         `;
       }).join('');
@@ -1692,73 +1758,87 @@
       const rowsHtml = state.users.map(u => {
         const pred = match.predictions[u.id];
         const isMe = u.id === state.currentUser;
+        // Challenge points earned specifically on this match (if any resolved challenge linked) or 0
+        let matchChPts = 0;
+        (state.challenges || []).forEach(c => {
+          if (c.status === 'resolved' && c.matchId === match.id && c.bets && c.bets[u.id] === c.winnerIndex) {
+            matchChPts += 1;
+          }
+        });
 
-        let badgeHtml = `<span class="inline-block min-w-[58px] text-center px-2 py-0.5 rounded-md surface-sub text-[11px] font-bold" style="color:var(--text-faint)">טרם ניחש</span>`;
-        let ptsHtml = `<span class="text-xs tabular-nums" style="color:var(--text-faint)">—</span>`;
+        let badgeHtml = `<span class="inline-flex items-center justify-center min-w-[66px] py-1.5 px-2 rounded-lg surface-sub text-[11px] font-bold" style="color:var(--text-faint)">טרם ניחש</span>`;
+        let chCellHtml = `<span class="text-xs font-bold tabular-nums" style="color:var(--text-faint)">${hasKickedOff ? matchChPts : '—'}</span>`;
+        let ptsHtml = `<span class="text-xs font-bold tabular-nums" style="color:var(--text-faint)">—</span>`;
 
         if (pred) {
           if (hasKickedOff) {
             const s = scorePrediction(pred, match.result);
-            const bg = s.type === 'exact' ? 'bg-[#2563EB] text-white' : s.type === 'dir' ? 'bg-[#16A34A] text-white' : 'bg-[#DC2626] text-white';
-            badgeHtml = `<span class="inline-block min-w-[62px] text-center px-2 py-0.5 rounded-md ${bg} text-xs font-black tabular-nums" dir="ltr">${pred.away} : ${pred.home}${pred.auto ? ' 🎲' : ''}</span>`;
-            ptsHtml = `<span class="text-xs font-black tabular-nums" style="color:${s.pts > 0 ? 'var(--text-main)' : 'var(--text-faint)'}">${s.pts}</span>`;
+            const pillBg = s.type === 'exact'
+              ? 'bg-[#2563EB] text-white shadow-sm'
+              : (s.type === 'dir' ? 'bg-[#15803D] text-white shadow-sm' : 'bg-[#DC2626] text-white shadow-sm');
+            const ptsColor = s.type === 'exact' ? '#2563EB' : (s.type === 'dir' ? '#15803D' : 'var(--text-faint)');
+            badgeHtml = `<span class="inline-flex items-center justify-center gap-0.5 min-w-[68px] py-1.5 px-2 rounded-lg ${pillBg} text-[13px] font-black tabular-nums" dir="ltr">${pred.away} : ${pred.home}${pred.auto ? '<span class="text-[10px]">🎲</span>' : ''}</span>`;
+            chCellHtml = `<span class="text-xs font-extrabold tabular-nums" style="color:${matchChPts > 0 ? 'var(--amber-text)' : 'var(--text-body)'}">${matchChPts}</span>`;
+            ptsHtml = `<span class="text-sm font-black tabular-nums" style="color:${ptsColor}">${s.pts}</span>`;
           } else if (isMe) {
-            badgeHtml = `<span class="inline-block min-w-[58px] text-center px-2 py-0.5 rounded-md text-xs font-black tabular-nums" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)" dir="ltr">${pred.away} : ${pred.home}</span>`;
-            ptsHtml = `<span class="text-[11px] font-bold" style="color:var(--green-text)">שלך</span>`;
+            badgeHtml = `<span class="inline-flex items-center justify-center min-w-[68px] py-1.5 px-2 rounded-lg text-[13px] font-black tabular-nums" style="background:var(--green-soft);border:1.5px solid var(--green-border);color:var(--green-text)" dir="ltr">${pred.away} : ${pred.home}</span>`;
+            ptsHtml = `<span class="text-[11px] font-extrabold" style="color:var(--green-text)">שלך</span>`;
           } else {
-            badgeHtml = `<span class="inline-block min-w-[58px] text-center px-2 py-0.5 rounded-md surface-sub text-[11px] font-bold" style="color:var(--text-muted)">🔒 מוסתר</span>`;
-            ptsHtml = `<span class="text-[11px] font-bold" style="color:var(--green-text)">✓ הוגש</span>`;
+            badgeHtml = `<span class="inline-flex items-center justify-center gap-1 min-w-[68px] py-1.5 px-2 rounded-lg surface-sub text-[11px] font-extrabold" style="color:var(--text-muted)"><span>🔒</span><span>הוגש</span></span>`;
+            ptsHtml = `<span class="text-xs font-extrabold" style="color:var(--green-text)">✓</span>`;
           }
         }
 
+        const champMini = u.champ
+          ? teamCrest(u.champ, 22)
+          : `<span class="text-[10px] font-bold" style="color:var(--text-faint)">—</span>`;
+
         return `
-          <button onclick="openPlayerProfile('${u.id}')" class="w-full text-right grid grid-cols-[1fr_76px_48px] items-center gap-2 px-3 py-2.5 last:border-b-0 hover:opacity-90 transition" style="border-bottom:1px solid var(--border-card);${isMe ? 'background:var(--green-soft)' : ''}">
+          <button onclick="openPlayerProfile('${u.id}')" class="w-full text-right grid grid-cols-[1fr_32px_76px_38px_42px] items-center gap-1.5 px-3 py-2 last:border-b-0 hover:opacity-90 transition" style="border-bottom:1px solid var(--border-card);${isMe ? 'background:var(--green-soft)' : ''}">
             <div class="flex items-center gap-2 min-w-0">
-              <div class="w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-black text-white shrink-0" style="background:${u.color}">${u.initials}</div>
-              <span class="text-xs font-bold truncate" style="color:var(--text-main)">${u.name}</span>
-              ${isMe ? '<span class="text-[10px] px-1.5 py-0.5 rounded shrink-0 font-bold" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)">אתה</span>' : ''}
+              <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0 shadow-sm" style="background:${u.color}">${u.initials}</div>
+              <div class="min-w-0 flex items-center gap-1">
+                <span class="text-xs font-extrabold truncate" style="color:var(--text-main)">${u.name}</span>
+                ${isMe ? '<span class="text-[9px] px-1 py-0.5 rounded shrink-0 font-extrabold" style="background:var(--bg-card);border:1px solid var(--green-border);color:var(--green-text)">אתה</span>' : ''}
+              </div>
             </div>
+            <div class="flex justify-center">${champMini}</div>
             <div class="flex justify-center">${badgeHtml}</div>
+            <div class="text-center">${chCellHtml}</div>
             <div class="text-center">${ptsHtml}</div>
           </button>
         `;
       }).join('');
 
       return `
-        <div class="space-y-1.5">
-          <div class="flex gap-1.5 overflow-x-auto no-scrollbar -mx-3.5 px-3.5">${roundChips}</div>
-          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-3.5 px-3.5">${matchChips}</div>
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar -mx-3.5 px-3.5">${roundChips}</div>
+
+        <!-- HERO MATCH STAGE CAROUSEL -->
+        <div class="flex gap-2.5 overflow-x-auto no-scrollbar py-1 -mx-3.5 px-3.5 items-stretch snap-x">
+          ${stageCards}
         </div>
 
-        <section class="surface-card rounded-2xl px-3.5 py-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0 flex-1">
-              ${teamCrest(match.home, 28)}
-              <span class="text-xs font-extrabold truncate" style="color:var(--text-main)">${TEAMS[match.home].name}</span>
-            </div>
-            <div class="shrink-0 text-center px-1.5">
-              ${match.status === 'live'
-                ? `<div class="px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-sm font-black tabular-nums" dir="ltr">${match.result.away} : ${match.result.home}</div><div class="text-[10px] text-[#EF4444] font-bold mt-0.5">LIVE ${match.minute || "64'"}</div>`
-                : (match.status === 'finished'
-                  ? `<div class="px-2.5 py-1 rounded-lg bg-[#16A34A] text-white text-sm font-black tabular-nums" dir="ltr">${match.result.away} : ${match.result.home}</div><div class="text-[10px] font-bold mt-0.5" style="color:var(--green-text)">סיום</div>`
-                  : `<div class="px-2.5 py-1 rounded-lg surface-sub text-[11px] font-extrabold" style="color:var(--text-muted)">🔒 טרם נפתח</div><div class="text-[10px] mt-0.5" style="color:var(--text-faint)">${match.dateLabel}</div>`)
-              }
-            </div>
-            <div class="flex items-center justify-end gap-2 min-w-0 flex-1">
-              <span class="text-xs font-extrabold truncate text-left" style="color:var(--text-main)">${TEAMS[match.away].name}</span>
-              ${teamCrest(match.away, 28)}
-            </div>
-          </div>
+        <!-- COMPACT STATUS / LEGEND BAR -->
+        <div class="flex items-center justify-between gap-2 px-1 text-[11px]" style="color:var(--text-muted)">
+          ${hasKickedOff
+            ? `<div class="flex items-center gap-2.5 font-bold">
+                 <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[#2563EB]"></span>בול +3</span>
+                 <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[#15803D]"></span>כיוון +1</span>
+                 <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-[#DC2626]"></span>טעות 0</span>
+               </div>
+               <span class="text-[10px]" style="color:var(--text-faint)">לחץ על שם לפרופיל</span>`
+            : `<span class="font-semibold">🔒 ניחושי החבר׳ה ייחשפו אוטומטית בשריקת הפתיחה</span>`
+          }
+        </div>
 
-          <div class="mt-2 pt-1.5 flex items-center justify-between gap-2 text-[11px]" style="border-top:1px solid var(--border-card);color:var(--text-muted)">
-            <span>${hasKickedOff ? 'לחץ על כל שם לצפייה בפרופיל' : '🔒 ייחשף בשריקת הפתיחה (🎲 אוטומטי למי ששכח)'}</span>
-            ${isMainAdmin() ? `<button onclick="openAdminScoreModal('${match.id}')" class="font-bold shrink-0 hover:underline" style="color:var(--green-text)">${hasKickedOff ? 'עדכן תוצאה' : 'עדכון מנהל'}</button>` : ''}
-          </div>
-        </section>
-
+        <!-- 7-PLAYER STRUCTURED PREDICTIONS TABLE -->
         <section class="surface-card rounded-2xl overflow-hidden">
-          <div class="grid grid-cols-[1fr_76px_48px] items-center gap-2 px-3 py-2 text-[11px] font-bold" style="background:var(--bg-card-head);border-bottom:1px solid var(--border-card);color:var(--text-muted)">
-            <span>שחקן (לחץ לפרופיל)</span><span class="text-center">ניחוש</span><span class="text-center">${hasKickedOff ? 'נק׳' : 'סטטוס'}</span>
+          <div class="grid grid-cols-[1fr_32px_76px_38px_42px] items-center gap-1.5 px-3 py-2 text-[10px] font-extrabold leading-tight" style="background:var(--bg-card-head);border-bottom:1px solid var(--border-card);color:var(--text-muted)">
+            <span>שחקן</span>
+            <span class="text-center">אלופה</span>
+            <span class="text-center">ניחוש</span>
+            <span class="text-center">נק׳<br/>אתג׳</span>
+            <span class="text-center">${hasKickedOff ? 'נק׳<br/>משחק' : 'סטטוס'}</span>
           </div>
           <div>${rowsHtml}</div>
         </section>
@@ -1779,6 +1859,10 @@
       state.selectedFriendMatchId = id;
       saveState();
       render();
+      requestAnimationFrame(() => {
+        const el = document.querySelector('[data-active-match="1"]');
+        if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      });
     }
 
     // ---------------- TAB 3: טבלה (7 REAL PLAYERS — CLICK ANY ROW FOR PROFILE!) ----------------
