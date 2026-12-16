@@ -857,7 +857,13 @@
       else if (state.activeView === 'challenges') container.innerHTML = renderChallengesView();
       else if (state.activeView === 'notifications') container.innerHTML = renderNotificationsView();
       else if (state.activeView === 'profile') container.innerHTML = renderPlayerProfileView();
-      else if (state.activeView === 'friends') container.innerHTML = renderFriendsTab();
+      else if (state.activeView === 'friends') {
+        container.innerHTML = renderFriendsTab();
+        requestAnimationFrame(() => {
+          const el = document.querySelector('[data-active-match="1"]');
+          if (el) el.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
+        });
+      }
       else if (state.activeView === 'table') container.innerHTML = renderTableTab();
       else if (state.activeView === 'league') container.innerHTML = renderLeagueTab();
     }
