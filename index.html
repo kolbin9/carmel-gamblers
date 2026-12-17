@@ -2721,6 +2721,22 @@
       return 'מחשב';
     }
 
+    function submitManualToken() {
+      const inp = document.getElementById('gate-token-input');
+      const err = document.getElementById('gate-token-err');
+      let raw = (inp ? inp.value : '').trim();
+      // Allow pasting either the full WhatsApp link OR just the 8-char personal code!
+      const m = raw.match(/[?&]k=([a-zA-Z0-9]+)/);
+      const token = (m ? m[1] : raw).toLowerCase().trim();
+      if (PERSONAL_TOKENS[token]) {
+        localStorage.setItem(PERSONAL_TOKEN_STORAGE, token);
+        window.location.href = window.location.pathname + '?k=' + encodeURIComponent(token);
+      } else if (err) {
+        err.textContent = 'הקישור או הקוד לא מזוהים — הדבק בדיוק את הקישור האישי שקיבלת בוואטסאפ';
+        err.classList.remove('hidden');
+      }
+    }
+
     function showAccessGate() {
       const sp = document.getElementById('splash-screen');
       if (sp) sp.style.display = 'none';
@@ -2731,10 +2747,17 @@
             <h1 class="text-xl font-black">המהמרים מהכרמל ★★★</h1>
             <p class="text-sm leading-relaxed" style="color:var(--text-muted)">
               הליגה פרטית לחברים בלבד.<br/>
-              כדי להיכנס ולנחש, פתח את <strong>הקישור האישי</strong> שקיבלת מקובי או משי בוואטסאפ.
+              הדבק כאן פעם אחת את <strong>הקישור האישי</strong> (או הקוד האישי) שקיבלת בוואטסאפ:
             </p>
-            <div class="text-xs px-3 py-2.5 rounded-xl" style="background:var(--bg-sub);color:var(--text-muted)">
-              💡 ברגע שתיכנס פעם אחת דרך הקישור האישי שלך, המכשיר יזכור אותך אוטומטית (גם בנייד וגם במחשב).
+            <div class="space-y-2.5 text-right">
+              <input id="gate-token-input" type="text" dir="ltr" placeholder="הדבק קישור אישי או קוד..." onkeydown="if(event.key==='Enter')submitManualToken()" class="w-full rounded-xl px-3.5 py-3 text-sm text-center font-bold focus:outline-none" style="background:var(--bg-input);border:1.5px solid var(--border-sub);color:var(--text-main)" />
+              <div id="gate-token-err" class="hidden text-xs font-bold text-center text-[#DC2626]"></div>
+              <button onclick="submitManualToken()" class="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-extrabold transition shadow-sm">
+                כניסה לאפליקציה ⚽
+              </button>
+            </div>
+            <div class="text-[11px] px-3 py-2 rounded-xl" style="background:var(--bg-sub);color:var(--text-muted)">
+              💡 מספיק להדביק פעם אחת בלבד — האייקון במסך הבית יזכור אותך אוטומטית מהפעם הבאה.
             </div>
           </div>
         </div>
@@ -2756,6 +2779,33 @@
         state.currentUser = uid;
         localStorage.setItem(PERSONAL_TOKEN_STORAGE, token);
         saveState();
+        // Ensure Add-to-Home-Screen on iOS/Android saves the exact personal ?k=token URL
+        try {
+          const base = window.location.origin + window.location.pathname;
+          const personalStartUrl = base + '?k=' + encodeURIComponent(token);
+          const dynManifest = {
+            name: 'המהמרים מהכרמל',
+            short_name: 'מהמרי הכרמל',
+            description: 'ליגת הניחושים של הירוקים מהכרמל · ליגת העל 2026/27',
+            start_url: personalStartUrl,
+            scope: base.replace(/[^/]*$/, ''),
+            display: 'standalone',
+            orientation: 'portrait',
+            background_color: '#F4F6F9',
+            theme_color: '#F4F6F9',
+            lang: 'he',
+            dir: 'rtl',
+            icons: [
+              { src: base.replace(/[^/]*$/, '') + 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+              { src: base.replace(/[^/]*$/, '') + 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+            ]
+          };
+          const mLink = document.querySelector('link[rel="manifest"]');
+          if (mLink) {
+            const blob = new Blob([JSON.stringify(dynManifest)], { type: 'application/manifest+json' });
+            mLink.setAttribute('href', URL.createObjectURL(blob));
+          }
+        } catch (me) {}
         return true;
       } catch (e) {
         return true;
