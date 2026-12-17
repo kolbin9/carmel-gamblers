@@ -1,5 +1,5 @@
-// Automated Web Push Notification Worker for "המהמרים מהכרמל"
-// Runs via GitHub Actions every 5 minutes (100% free, zero external push vendors).
+// Automated Web Push + Live Winner Odds + Live Scores Sync Worker for "המהמרים מהכרמל"
+// Runs via GitHub Actions every 5 minutes (100% free).
 import webpush from 'web-push';
 
 const SB_URL = 'https://qgkaubsktblamumyjjbw.supabase.co/rest/v1';
@@ -7,18 +7,37 @@ const SB_KEY = 'sb_publishable_2noPRUZUlfqX46XIqll8aA_HKIXdoO1';
 const VAPID_PUBLIC_KEY = 'BP591DWTow9tpHFBhAwpvHITHu5wxZ7OijgB1qpO6g5H4C68K54HLMUm16Xgj3BzamSmyC1EN_ekK7iZ_ZXnLG8';
 const VAPID_PRIVATE_KEY = (process.env.VAPID_PRIVATE_KEY || '').trim();
 
-if (!VAPID_PRIVATE_KEY) {
-  console.error('Missing VAPID_PRIVATE_KEY environment secret!');
-  process.exit(1);
+if (VAPID_PRIVATE_KEY) {
+  webpush.setVapidDetails('mailto:carmel-gamblers@kolbin9.github.io', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+} else {
+  console.warn('VAPID_PRIVATE_KEY not set — Push sending skipped, still syncing Winner odds & live scores.');
 }
-
-webpush.setVapidDetails('mailto:carmel-gamblers@kolbin9.github.io', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 
 const TEAM_NAMES = {
   mta: 'מכבי ת״א', hta: 'הפועל ת״א', hbs: 'הפועל ב״ש', beitar: 'בית״ר ירושלים',
   mhaifa: 'מכבי חיפה', hhaifa: 'הפועל חיפה', netanya: 'מכבי נתניה', sakhnin: 'בני סכנין',
   hjlm: 'הפועל ירושלים', ks: 'קריית שמונה', tiberias: 'עירוני טבריה',
   hpt: 'הפועל פ״ת', mpt: 'מכבי פ״ת', hrg: 'הפועל ר״ג'
+};
+
+const NAME_TO_TEAM_ID = {
+  'בית"ר ירושלים': 'beitar',
+  'בני סכנין': 'sakhnin',
+  'הפועל באר שבע': 'hbs',
+  'הפועל חיפה': 'hhaifa',
+  'הפועל ירושלים': 'hjlm',
+  'הפועל פתח תקוה': 'hpt',
+  'הפועל פתח תקווה': 'hpt',
+  'הפועל רמת גן': 'hrg',
+  'הפועל תל אביב': 'hta',
+  'מכבי חיפה': 'mhaifa',
+  'מכבי נתניה': 'netanya',
+  'מכבי פתח תקוה': 'mpt',
+  'מכבי פתח תקווה': 'mpt',
+  'מכבי תל אביב': 'mta',
+  'עירוני טבריה': 'tiberias',
+  'עירוני קרית שמונה': 'ks',
+  'עירוני קריית שמונה': 'ks'
 };
 
 const FIXTURES = [{"id": "r15_hjlm_hpt", "round": 15, "home": "hjlm", "away": "hpt", "kickoffISO": "2026-12-18T14:00:00+02:00", "tbdTime": false}, {"id": "r15_hta_hhaifa", "round": 15, "home": "hta", "away": "hhaifa", "kickoffISO": "2026-12-19T15:00:00+02:00", "tbdTime": false}, {"id": "r15_tiberias_ks", "round": 15, "home": "tiberias", "away": "ks", "kickoffISO": "2026-12-19T18:00:00+02:00", "tbdTime": false}, {"id": "r15_mpt_sakhnin", "round": 15, "home": "mpt", "away": "sakhnin", "kickoffISO": "2026-12-19T18:00:00+02:00", "tbdTime": false}, {"id": "r15_netanya_beitar", "round": 15, "home": "netanya", "away": "beitar", "kickoffISO": "2026-12-19T19:30:00+02:00", "tbdTime": false}, {"id": "r15_hbs_hrg", "round": 15, "home": "hbs", "away": "hrg", "kickoffISO": "2026-12-20T20:15:00+02:00", "tbdTime": false}, {"id": "r15_mhaifa_mta", "round": 15, "home": "mhaifa", "away": "mta", "kickoffISO": "2026-12-21T20:30:00+02:00", "tbdTime": false}, {"id": "r16_ks_hjlm", "round": 16, "home": "ks", "away": "hjlm", "kickoffISO": "2026-12-29T19:30:00+02:00", "tbdTime": false}, {"id": "r16_tiberias_mpt", "round": 16, "home": "tiberias", "away": "mpt", "kickoffISO": "2026-12-29T19:30:00+02:00", "tbdTime": false}, {"id": "r16_hpt_mhaifa", "round": 16, "home": "hpt", "away": "mhaifa", "kickoffISO": "2026-12-29T19:45:00+02:00", "tbdTime": false}, {"id": "r16_beitar_sakhnin", "round": 16, "home": "beitar", "away": "sakhnin", "kickoffISO": "2026-12-29T20:00:00+02:00", "tbdTime": false}, {"id": "r16_hhaifa_netanya", "round": 16, "home": "hhaifa", "away": "netanya", "kickoffISO": "2026-12-30T19:45:00+02:00", "tbdTime": false}, {"id": "r16_hrg_hta", "round": 16, "home": "hrg", "away": "hta", "kickoffISO": "2026-12-30T20:00:00+02:00", "tbdTime": false}, {"id": "r16_mta_hbs", "round": 16, "home": "mta", "away": "hbs", "kickoffISO": "2026-12-30T20:30:00+02:00", "tbdTime": false}, {"id": "r17_mhaifa_ks", "round": 17, "home": "mhaifa", "away": "ks", "kickoffISO": "2027-01-02T15:00:00+02:00", "tbdTime": false}, {"id": "r17_netanya_hrg", "round": 17, "home": "netanya", "away": "hrg", "kickoffISO": "2027-01-02T17:30:00+02:00", "tbdTime": false}, {"id": "r17_hjlm_tiberias", "round": 17, "home": "hjlm", "away": "tiberias", "kickoffISO": "2027-01-02T18:00:00+02:00", "tbdTime": false}, {"id": "r17_sakhnin_hhaifa", "round": 17, "home": "sakhnin", "away": "hhaifa", "kickoffISO": "2027-01-02T18:00:00+02:00", "tbdTime": false}, {"id": "r17_mpt_beitar", "round": 17, "home": "mpt", "away": "beitar", "kickoffISO": "2027-01-02T19:30:00+02:00", "tbdTime": false}, {"id": "r17_hbs_hpt", "round": 17, "home": "hbs", "away": "hpt", "kickoffISO": "2027-01-03T20:15:00+02:00", "tbdTime": false}, {"id": "r17_hta_mta", "round": 17, "home": "hta", "away": "mta", "kickoffISO": "2027-01-04T20:30:00+02:00", "tbdTime": false}, {"id": "r18_hhaifa_beitar", "round": 18, "home": "hhaifa", "away": "beitar", "kickoffISO": "2027-01-09T19:00:00+02:00", "tbdTime": true}, {"id": "r18_hrg_sakhnin", "round": 18, "home": "hrg", "away": "sakhnin", "kickoffISO": "2027-01-09T19:00:00+02:00", "tbdTime": true}, {"id": "r18_mta_netanya", "round": 18, "home": "mta", "away": "netanya", "kickoffISO": "2027-01-09T19:00:00+02:00", "tbdTime": true}, {"id": "r18_hpt_hta", "round": 18, "home": "hpt", "away": "hta", "kickoffISO": "2027-01-09T19:00:00+02:00", "tbdTime": true}, {"id": "r18_ks_hbs", "round": 18, "home": "ks", "away": "hbs", "kickoffISO": "2027-01-09T19:00:00+02:00", "tbdTime": true}, {"id": "r18_tiberias_mhaifa", "round": 18, "home": "tiberias", "away": "mhaifa", "kickoffISO": "2027-01-09T19:00:00+02:00", "tbdTime": true}, {"id": "r18_hjlm_mpt", "round": 18, "home": "hjlm", "away": "mpt", "kickoffISO": "2027-01-09T19:00:00+02:00", "tbdTime": true}, {"id": "r19_mhaifa_hjlm", "round": 19, "home": "mhaifa", "away": "hjlm", "kickoffISO": "2027-01-16T19:00:00+02:00", "tbdTime": true}, {"id": "r19_hbs_tiberias", "round": 19, "home": "hbs", "away": "tiberias", "kickoffISO": "2027-01-16T19:00:00+02:00", "tbdTime": true}, {"id": "r19_hta_ks", "round": 19, "home": "hta", "away": "ks", "kickoffISO": "2027-01-16T19:00:00+02:00", "tbdTime": true}, {"id": "r19_netanya_hpt", "round": 19, "home": "netanya", "away": "hpt", "kickoffISO": "2027-01-16T19:00:00+02:00", "tbdTime": true}, {"id": "r19_sakhnin_mta", "round": 19, "home": "sakhnin", "away": "mta", "kickoffISO": "2027-01-16T19:00:00+02:00", "tbdTime": true}, {"id": "r19_beitar_hrg", "round": 19, "home": "beitar", "away": "hrg", "kickoffISO": "2027-01-16T19:00:00+02:00", "tbdTime": true}, {"id": "r19_mpt_hhaifa", "round": 19, "home": "mpt", "away": "hhaifa", "kickoffISO": "2027-01-16T19:00:00+02:00", "tbdTime": true}, {"id": "r20_hrg_hhaifa", "round": 20, "home": "hrg", "away": "hhaifa", "kickoffISO": "2027-01-23T19:00:00+02:00", "tbdTime": true}, {"id": "r20_mta_beitar", "round": 20, "home": "mta", "away": "beitar", "kickoffISO": "2027-01-23T19:00:00+02:00", "tbdTime": true}, {"id": "r20_hpt_sakhnin", "round": 20, "home": "hpt", "away": "sakhnin", "kickoffISO": "2027-01-23T19:00:00+02:00", "tbdTime": true}, {"id": "r20_ks_netanya", "round": 20, "home": "ks", "away": "netanya", "kickoffISO": "2027-01-23T19:00:00+02:00", "tbdTime": true}, {"id": "r20_tiberias_hta", "round": 20, "home": "tiberias", "away": "hta", "kickoffISO": "2027-01-23T19:00:00+02:00", "tbdTime": true}, {"id": "r20_hjlm_hbs", "round": 20, "home": "hjlm", "away": "hbs", "kickoffISO": "2027-01-23T19:00:00+02:00", "tbdTime": true}, {"id": "r20_mhaifa_mpt", "round": 20, "home": "mhaifa", "away": "mpt", "kickoffISO": "2027-01-23T19:00:00+02:00", "tbdTime": true}, {"id": "r21_hbs_mhaifa", "round": 21, "home": "hbs", "away": "mhaifa", "kickoffISO": "2027-01-30T19:00:00+02:00", "tbdTime": true}, {"id": "r21_hta_hjlm", "round": 21, "home": "hta", "away": "hjlm", "kickoffISO": "2027-01-30T19:00:00+02:00", "tbdTime": true}, {"id": "r21_netanya_tiberias", "round": 21, "home": "netanya", "away": "tiberias", "kickoffISO": "2027-01-30T19:00:00+02:00", "tbdTime": true}, {"id": "r21_sakhnin_ks", "round": 21, "home": "sakhnin", "away": "ks", "kickoffISO": "2027-01-30T19:00:00+02:00", "tbdTime": true}, {"id": "r21_beitar_hpt", "round": 21, "home": "beitar", "away": "hpt", "kickoffISO": "2027-01-30T19:00:00+02:00", "tbdTime": true}, {"id": "r21_hhaifa_mta", "round": 21, "home": "hhaifa", "away": "mta", "kickoffISO": "2027-01-30T19:00:00+02:00", "tbdTime": true}, {"id": "r21_mpt_hrg", "round": 21, "home": "mpt", "away": "hrg", "kickoffISO": "2027-01-30T19:00:00+02:00", "tbdTime": true}, {"id": "r22_mta_hrg", "round": 22, "home": "mta", "away": "hrg", "kickoffISO": "2027-02-06T19:00:00+02:00", "tbdTime": true}, {"id": "r22_hpt_hhaifa", "round": 22, "home": "hpt", "away": "hhaifa", "kickoffISO": "2027-02-06T19:00:00+02:00", "tbdTime": true}, {"id": "r22_ks_beitar", "round": 22, "home": "ks", "away": "beitar", "kickoffISO": "2027-02-06T19:00:00+02:00", "tbdTime": true}, {"id": "r22_tiberias_sakhnin", "round": 22, "home": "tiberias", "away": "sakhnin", "kickoffISO": "2027-02-06T19:00:00+02:00", "tbdTime": true}, {"id": "r22_hjlm_netanya", "round": 22, "home": "hjlm", "away": "netanya", "kickoffISO": "2027-02-06T19:00:00+02:00", "tbdTime": true}, {"id": "r22_mhaifa_hta", "round": 22, "home": "mhaifa", "away": "hta", "kickoffISO": "2027-02-06T19:00:00+02:00", "tbdTime": true}, {"id": "r22_hbs_mpt", "round": 22, "home": "hbs", "away": "mpt", "kickoffISO": "2027-02-06T19:00:00+02:00", "tbdTime": true}, {"id": "r23_hta_hbs", "round": 23, "home": "hta", "away": "hbs", "kickoffISO": "2027-02-13T19:00:00+02:00", "tbdTime": true}, {"id": "r23_netanya_mhaifa", "round": 23, "home": "netanya", "away": "mhaifa", "kickoffISO": "2027-02-13T19:00:00+02:00", "tbdTime": true}, {"id": "r23_sakhnin_hjlm", "round": 23, "home": "sakhnin", "away": "hjlm", "kickoffISO": "2027-02-13T19:00:00+02:00", "tbdTime": true}, {"id": "r23_beitar_tiberias", "round": 23, "home": "beitar", "away": "tiberias", "kickoffISO": "2027-02-13T19:00:00+02:00", "tbdTime": true}, {"id": "r23_hhaifa_ks", "round": 23, "home": "hhaifa", "away": "ks", "kickoffISO": "2027-02-13T19:00:00+02:00", "tbdTime": true}, {"id": "r23_hrg_hpt", "round": 23, "home": "hrg", "away": "hpt", "kickoffISO": "2027-02-13T19:00:00+02:00", "tbdTime": true}, {"id": "r23_mpt_mta", "round": 23, "home": "mpt", "away": "mta", "kickoffISO": "2027-02-13T19:00:00+02:00", "tbdTime": true}, {"id": "r24_hpt_mta", "round": 24, "home": "hpt", "away": "mta", "kickoffISO": "2027-02-20T19:00:00+02:00", "tbdTime": true}, {"id": "r24_ks_hrg", "round": 24, "home": "ks", "away": "hrg", "kickoffISO": "2027-02-20T19:00:00+02:00", "tbdTime": true}, {"id": "r24_tiberias_hhaifa", "round": 24, "home": "tiberias", "away": "hhaifa", "kickoffISO": "2027-02-20T19:00:00+02:00", "tbdTime": true}, {"id": "r24_hjlm_beitar", "round": 24, "home": "hjlm", "away": "beitar", "kickoffISO": "2027-02-20T19:00:00+02:00", "tbdTime": true}, {"id": "r24_mhaifa_sakhnin", "round": 24, "home": "mhaifa", "away": "sakhnin", "kickoffISO": "2027-02-20T19:00:00+02:00", "tbdTime": true}, {"id": "r24_hbs_netanya", "round": 24, "home": "hbs", "away": "netanya", "kickoffISO": "2027-02-20T19:00:00+02:00", "tbdTime": true}, {"id": "r24_hta_mpt", "round": 24, "home": "hta", "away": "mpt", "kickoffISO": "2027-02-20T19:00:00+02:00", "tbdTime": true}, {"id": "r25_netanya_hta", "round": 25, "home": "netanya", "away": "hta", "kickoffISO": "2027-02-27T19:00:00+02:00", "tbdTime": true}, {"id": "r25_sakhnin_hbs", "round": 25, "home": "sakhnin", "away": "hbs", "kickoffISO": "2027-02-27T19:00:00+02:00", "tbdTime": true}, {"id": "r25_beitar_mhaifa", "round": 25, "home": "beitar", "away": "mhaifa", "kickoffISO": "2027-02-27T19:00:00+02:00", "tbdTime": true}, {"id": "r25_hhaifa_hjlm", "round": 25, "home": "hhaifa", "away": "hjlm", "kickoffISO": "2027-02-27T19:00:00+02:00", "tbdTime": true}, {"id": "r25_hrg_tiberias", "round": 25, "home": "hrg", "away": "tiberias", "kickoffISO": "2027-02-27T19:00:00+02:00", "tbdTime": true}, {"id": "r25_mta_ks", "round": 25, "home": "mta", "away": "ks", "kickoffISO": "2027-02-27T19:00:00+02:00", "tbdTime": true}, {"id": "r25_hpt_mpt", "round": 25, "home": "hpt", "away": "mpt", "kickoffISO": "2027-02-27T19:00:00+02:00", "tbdTime": true}, {"id": "r26_ks_hpt", "round": 26, "home": "ks", "away": "hpt", "kickoffISO": "2027-03-06T19:00:00+02:00", "tbdTime": true}, {"id": "r26_tiberias_mta", "round": 26, "home": "tiberias", "away": "mta", "kickoffISO": "2027-03-06T19:00:00+02:00", "tbdTime": true}, {"id": "r26_hjlm_hrg", "round": 26, "home": "hjlm", "away": "hrg", "kickoffISO": "2027-03-06T19:00:00+02:00", "tbdTime": true}, {"id": "r26_mhaifa_hhaifa", "round": 26, "home": "mhaifa", "away": "hhaifa", "kickoffISO": "2027-03-06T19:00:00+02:00", "tbdTime": true}, {"id": "r26_hbs_beitar", "round": 26, "home": "hbs", "away": "beitar", "kickoffISO": "2027-03-06T19:00:00+02:00", "tbdTime": true}, {"id": "r26_hta_sakhnin", "round": 26, "home": "hta", "away": "sakhnin", "kickoffISO": "2027-03-06T19:00:00+02:00", "tbdTime": true}, {"id": "r26_mpt_netanya", "round": 26, "home": "mpt", "away": "netanya", "kickoffISO": "2027-03-06T19:00:00+02:00", "tbdTime": true}];
@@ -59,6 +78,36 @@ function isIsraelQuietHours(now) {
   return h >= 23 || h < 8;
 }
 
+function formatHebrewKickoffLabel(isoStr) {
+  try {
+    const d = new Date(isoStr);
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('he-IL', {
+        timeZone: 'Asia/Jerusalem',
+        weekday: 'short',
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).formatToParts(d).map(p => [p.type, p.value])
+    );
+    const wd = parts.weekday === 'שבת' ? 'שבת' : `יום ${parts.weekday.replace('יום ', '')}`;
+    return `${wd}, ${parts.day}.${parts.month} · ${parts.hour}:${parts.minute}`;
+  } catch (e) {
+    return null;
+  }
+}
+
+function seededInt(seedStr, lo, hi) {
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return lo + (Math.abs(h) % (hi - lo + 1));
+}
+
 function scorePred(pred, home, away, round) {
   if (!pred) return null;
   const playoff = Number(round) >= 27;
@@ -67,6 +116,133 @@ function scorePred(pred, home, away, round) {
   const rd = home - away;
   if ((pd > 0 && rd > 0) || (pd < 0 && rd < 0) || (pd === 0 && rd === 0)) return { type: 'dir', pts: playoff ? 2 : 1 };
   return { type: 'miss', pts: 0 };
+}
+
+async function syncWinnerOddsAndLiveScores(players, predMap, existingOverrides, existingOdds) {
+  const headers365 = { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' };
+  const mergedOdds = { ...(existingOdds || {}) };
+  let oddsChanged = false;
+  let scoreUpdates = 0;
+
+  const fixtureByKey = {};
+  for (const f of FIXTURES) {
+    fixtureByKey[`${f.round}_${f.home}_${f.away}`] = f;
+  }
+
+  const urls = [
+    'https://webws.365scores.com/web/games/fixtures/?appTypeId=5&langId=2&timezoneName=Asia/Jerusalem&userCountryId=6&competitions=42&showOdds=true',
+    'https://webws.365scores.com/web/games/current/?appTypeId=5&langId=2&timezoneName=Asia/Jerusalem&userCountryId=6&competitions=42&showOdds=true'
+  ];
+
+  const seenGames = new Map();
+  for (const u of urls) {
+    try {
+      const res = await fetch(u, { headers: headers365 });
+      if (!res.ok) continue;
+      const data = await res.json();
+      for (const g of (data.games || [])) {
+        seenGames.set(g.id, g);
+      }
+    } catch (e) {
+      console.warn('365Scores fetch err:', e.message);
+    }
+  }
+
+  for (const g of seenGames.values()) {
+    const hId = NAME_TO_TEAM_ID[g.homeCompetitor?.name];
+    const aId = NAME_TO_TEAM_ID[g.awayCompetitor?.name];
+    const rnd = Number(g.roundNum);
+    if (!hId || !aId || !rnd) continue;
+    const fix = fixtureByKey[`${rnd}_${hId}_${aId}`];
+    if (!fix) continue;
+
+    if (g.odds && Array.isArray(g.odds.options)) {
+      const opts = {};
+      for (const o of g.odds.options) {
+        const val = Number(o.rate?.decimal);
+        if (val > 1) opts[o.name] = Math.round(val * 100) / 100;
+      }
+      if (opts['1'] && opts['X'] && opts['2']) {
+        const prev = mergedOdds[fix.id];
+        if (!prev || prev.h !== opts['1'] || prev.x !== opts['X'] || prev.a !== opts['2']) {
+          mergedOdds[fix.id] = { h: opts['1'], x: opts['X'], a: opts['2'] };
+          oddsChanged = true;
+        }
+      }
+    }
+
+    const sg = Number(g.statusGroup);
+    const prevOv = existingOverrides[fix.id] || {};
+    let desiredStatus = sg === 3 ? 'live' : (sg === 4 ? 'finished' : 'upcoming');
+    const hScore = (sg === 3 || sg === 4) && g.homeCompetitor?.score >= 0 ? Math.round(g.homeCompetitor.score) : null;
+    const aScore = (sg === 3 || sg === 4) && g.awayCompetitor?.score >= 0 ? Math.round(g.awayCompetitor.score) : null;
+    const minute = sg === 3 ? (g.gameTimeDisplay || g.statusText || 'חי') : null;
+    const kickoffIso = g.startTime || null;
+    const dateLabel = (kickoffIso && fix.tbdTime) ? formatHebrewKickoffLabel(kickoffIso) : null;
+
+    const needsOvUpdate =
+      (desiredStatus !== 'upcoming' && (
+        prevOv.status !== desiredStatus ||
+        prevOv.home_score !== hScore ||
+        prevOv.away_score !== aScore ||
+        prevOv.minute !== minute
+      )) ||
+      (fix.tbdTime && kickoffIso && prevOv.kickoff_iso !== kickoffIso);
+
+    if (needsOvUpdate) {
+      if ((desiredStatus === 'live' || desiredStatus === 'finished') && prevOv.status !== 'live' && prevOv.status !== 'finished') {
+        for (const p of players) {
+          if (predMap[fix.id] && predMap[fix.id][p.id]) continue;
+          const cfg = p.auto_guess || { mode: 'random', min: 0, max: 3, fixedHome: 1, fixedAway: 1 };
+          let homeP = null, awayP = null;
+          if (cfg.mode === 'random') {
+            const lo = Math.min(Number(cfg.min) || 0, Number(cfg.max) || 3);
+            const hi = Math.max(Number(cfg.min) || 0, Number(cfg.max) || 3);
+            homeP = seededInt(`${fix.id}_${p.id}_H`, lo, hi);
+            awayP = seededInt(`${fix.id}_${p.id}_A`, lo, hi);
+          } else if (cfg.mode === 'fixed') {
+            homeP = Number(cfg.fixedHome) || 0;
+            awayP = Number(cfg.fixedAway) || 0;
+          }
+          if (homeP !== null && awayP !== null) {
+            const row = {
+              match_id: fix.id, user_id: p.id, home_score: homeP, away_score: awayP,
+              is_auto: true, updated_at: new Date().toISOString()
+            };
+            await sbUpsert('match_predictions', row);
+            if (!predMap[fix.id]) predMap[fix.id] = {};
+            predMap[fix.id][p.id] = row;
+          }
+        }
+      }
+
+      const ovRow = {
+        match_id: fix.id,
+        status: desiredStatus,
+        home_score: hScore,
+        away_score: aScore,
+        minute,
+        kickoff_iso: kickoffIso || prevOv.kickoff_iso || null,
+        date_label: dateLabel || prevOv.date_label || null,
+        updated_at: new Date().toISOString()
+      };
+      await sbUpsert('match_overrides', ovRow);
+      existingOverrides[fix.id] = ovRow;
+      scoreUpdates += 1;
+    }
+  }
+
+  if (oddsChanged) {
+    await sbUpsert('league_settings', {
+      key: 'winner_odds',
+      value: mergedOdds,
+      updated_at: new Date().toISOString()
+    });
+    console.log(`Updated Winner odds in Supabase (${Object.keys(mergedOdds).length} matches).`);
+  }
+  if (scoreUpdates > 0) {
+    console.log(`Synced ${scoreUpdates} live score/schedule update(s).`);
+  }
 }
 
 async function main() {
@@ -80,22 +256,26 @@ async function main() {
     sbGet('match_overrides?select=*'),
     sbGet('challenges?select=*'),
     sbGet('admin_events?select=*&order=created_at.desc&limit=40'),
-    sbGet('league_settings?key=eq.push_sent_log&select=*')
+    sbGet('league_settings?select=*')
   ]);
 
-  const sentLog = (settings[0] && settings[0].value && typeof settings[0].value === 'object') ? { ...settings[0].value } : {};
+  const settingsMap = Object.fromEntries(settings.map(s => [s.key, s.value]));
+  const sentLog = (settingsMap.push_sent_log && typeof settingsMap.push_sent_log === 'object') ? { ...settingsMap.push_sent_log } : {};
   let sentLogDirty = false;
   let totalSent = 0;
 
-  // Map predictions by matchId -> userId -> row
   const predMap = {};
   for (const r of preds) {
     if (!predMap[r.match_id]) predMap[r.match_id] = {};
     predMap[r.match_id][r.user_id] = r;
   }
 
-  // Merge overrides into fixtures
   const ovMap = Object.fromEntries(overrides.map(o => [o.match_id, o]));
+
+  await syncWinnerOddsAndLiveScores(players, predMap, ovMap, settingsMap.winner_odds);
+
+  if (!VAPID_PRIVATE_KEY) return;
+
   const matches = FIXTURES.map(f => {
     const o = ovMap[f.id];
     return {
@@ -108,7 +288,6 @@ async function main() {
     };
   });
 
-  // Helper to send a deduplicated push to a specific player
   const staleEndpointsByUser = {};
   async function notifyPlayer(player, dedupKey, title, body, tag, respectQuiet = false) {
     if (sentLog[dedupKey]) return;
@@ -142,11 +321,9 @@ async function main() {
     }
   }
 
-  // 1. FIRST-LOGIN ALERTS TO ADMINS (kobi & shai)
   const admins = players.filter(p => p.is_admin);
   for (const ev of adminEvents) {
     if (ev.event_type !== 'first_login') continue;
-    // Only push events from last 24h so old events don't spam
     if (nowMs - new Date(ev.created_at).getTime() > 24 * 3600 * 1000) continue;
     for (const adm of admins) {
       if (adm.id === ev.user_id) continue;
@@ -154,7 +331,6 @@ async function main() {
     }
   }
 
-  // 2. NEW CHALLENGES & RESOLVED CHALLENGES
   for (const ch of challenges) {
     const createdAgeMs = nowMs - new Date(ch.created_at).getTime();
     if (ch.status === 'open' && createdAgeMs < 12 * 3600 * 1000) {
@@ -173,7 +349,6 @@ async function main() {
     }
   }
 
-  // 3. BEFORE-ROUND REMINDERS (30m / 60m / 180m before first match of round, ONLY if missing predictions!)
   const roundsMap = {};
   for (const m of matches) {
     if (!roundsMap[m.round]) roundsMap[m.round] = [];
@@ -207,7 +382,6 @@ async function main() {
     }
   }
 
-  // 4. SINGLE UNPREDICTED MATCH REMINDER (10 to 40 mins before kickoff, ONLY if player didn't predict!)
   for (const m of matches) {
     if (m.tbdTime || m.status !== 'upcoming') continue;
     const minsUntil = (new Date(m.kickoffISO).getTime() - nowMs) / 60000;
@@ -229,7 +403,6 @@ async function main() {
     }
   }
 
-  // 5. FINISHED MATCH RESULTS
   for (const m of matches) {
     if (m.status !== 'finished' || m.home_score === null || m.away_score === null) continue;
     const scoreTxt = `${TEAM_NAMES[m.home]} ${m.home_score}:${m.away_score} ${TEAM_NAMES[m.away]}`;
@@ -248,7 +421,6 @@ async function main() {
     }
   }
 
-  // Clean up expired subscriptions
   for (const [uid, staleSet] of Object.entries(staleEndpointsByUser)) {
     const pl = players.find(x => x.id === uid);
     if (!pl) continue;
@@ -257,7 +429,6 @@ async function main() {
     await sbPatch(`league_players?id=eq.${uid}`, { notif_prefs: { ...prefs, pushSubs: kept } });
   }
 
-  // Save dedup log back to Supabase (trim to latest 400 keys)
   if (sentLogDirty) {
     const entries = Object.entries(sentLog).sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 400);
     await sbUpsert('league_settings', {
@@ -267,7 +438,7 @@ async function main() {
     });
   }
 
-  console.log(`Push worker finished cleanly. Sent ${totalSent} push notification(s).`);
+  console.log(`Worker finished cleanly. Sent ${totalSent} push notification(s).`);
 }
 
 main().catch(err => {
