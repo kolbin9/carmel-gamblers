@@ -510,6 +510,7 @@
       'mr2q8b5v': 'maor'
     };
     const DEFAULT_ADMIN_IDS = ['kobi', 'shai'];
+    const DEFAULT_WINNER_ODDS = {"r15_hjlm_hpt": {"h": 2.15, "x": 2.95, "a": 3.25}, "r15_hta_hhaifa": {"h": 1.35, "x": 4.7, "a": 6.3}, "r15_tiberias_ks": {"h": 2.45, "x": 2.85, "a": 2.85}, "r15_mpt_sakhnin": {"h": 2.4, "x": 2.8, "a": 2.95}, "r15_netanya_beitar": {"h": 3.0, "x": 3.45, "a": 2.05}, "r15_hbs_hrg": {"h": 1.2, "x": 5.8, "a": 9.5}, "r15_mhaifa_mta": {"h": 3.7, "x": 3.5, "a": 1.8}};
     let sbClient = null;
     let sbConnected = false;
     let liveSyncInFlight = false;
@@ -546,6 +547,7 @@
           parsed.seasonAwards = parsed.seasonAwards || { champ: null, champPts: 12, scorer: '', scorerPts: 11 };
           parsed.playerPresence = parsed.playerPresence || {};
           parsed.adminEvents = parsed.adminEvents || [];
+          parsed.winnerOdds = { ...DEFAULT_WINNER_ODDS, ...(parsed.winnerOdds || {}) };
           parsed.homeRoundFilter = parsed.homeRoundFilter ?? 'all';
           parsed.friendsRoundFilter = parsed.friendsRoundFilter || 15;
           parsed.notifSubTab = parsed.notifSubTab || 'prefs';
@@ -561,6 +563,7 @@
         challengeCreators: [...DEFAULT_ADMIN_IDS],
         playerPresence: {},
         adminEvents: [],
+        winnerOdds: { ...DEFAULT_WINNER_ODDS },
         activeView: 'home',
         previousView: 'home',
         homeRoundFilter: 'all',
@@ -1316,7 +1319,7 @@
                   <div class="flex flex-col items-center gap-1">
                     ${!isLocked ? `<button onclick="adjustScore('${m.id}', 'away', 1)" class="score-btn surface-btn w-9 h-7 rounded-lg text-sm font-bold flex items-center justify-center">+</button>` : ''}
                     <div class="w-11 h-11 rounded-xl border flex items-center justify-center text-xl font-black tabular-nums" style="${scoreBoxStyle}">
-                      ${isLocked ? m.result.away : draft.away}
+                      ${isLocked && m.result ? m.result.away : draft.away}
                     </div>
                     ${!isLocked ? `<button onclick="adjustScore('${m.id}', 'away', -1)" class="score-btn surface-btn w-9 h-7 rounded-lg text-sm font-bold flex items-center justify-center">−</button>` : ''}
                   </div>
@@ -1326,7 +1329,7 @@
                   <div class="flex flex-col items-center gap-1">
                     ${!isLocked ? `<button onclick="adjustScore('${m.id}', 'home', 1)" class="score-btn surface-btn w-9 h-7 rounded-lg text-sm font-bold flex items-center justify-center">+</button>` : ''}
                     <div class="w-11 h-11 rounded-xl border flex items-center justify-center text-xl font-black tabular-nums" style="${scoreBoxStyle}">
-                      ${isLocked ? m.result.home : draft.home}
+                      ${isLocked && m.result ? m.result.home : draft.home}
                     </div>
                     ${!isLocked ? `<button onclick="adjustScore('${m.id}', 'home', -1)" class="score-btn surface-btn w-9 h-7 rounded-lg text-sm font-bold flex items-center justify-center">−</button>` : ''}
                   </div>
@@ -1337,6 +1340,33 @@
                   <span class="text-xs font-bold leading-tight line-clamp-2" style="color:var(--text-main)">${TEAMS[m.away].name}</span>
                 </div>
               </div>
+
+              ${(() => {
+                const od = (state.winnerOdds || DEFAULT_WINNER_ODDS)[m.id];
+                if (!od || !od.h || !od.x || !od.a) return '';
+                const minOdd = Math.min(Number(od.h), Number(od.x), Number(od.a));
+                const fmt = v => Number(v).toFixed(2);
+                const col = v => Number(v) === minOdd ? 'var(--green-text)' : 'var(--text-main)';
+                return `
+                  <div class="mt-3 pt-2 flex items-center gap-1.5" style="border-top:1px dashed var(--border-card)">
+                    <span class="text-[10px] font-extrabold shrink-0 px-1.5 py-0.5 rounded-md" style="background:var(--amber-soft);color:var(--amber-text)">ווינר</span>
+                    <div class="grid grid-cols-3 gap-1.5 flex-1">
+                      <div class="surface-sub rounded-lg py-1 px-2 flex items-center justify-between text-[11px]">
+                        <span class="font-bold" style="color:var(--text-muted)">1</span>
+                        <span class="font-black tabular-nums" style="color:${col(od.h)}">${fmt(od.h)}</span>
+                      </div>
+                      <div class="surface-sub rounded-lg py-1 px-2 flex items-center justify-between text-[11px]">
+                        <span class="font-bold" style="color:var(--text-muted)">X</span>
+                        <span class="font-black tabular-nums" style="color:${col(od.x)}">${fmt(od.x)}</span>
+                      </div>
+                      <div class="surface-sub rounded-lg py-1 px-2 flex items-center justify-between text-[11px]">
+                        <span class="font-bold" style="color:var(--text-muted)">2</span>
+                        <span class="font-black tabular-nums" style="color:${col(od.a)}">${fmt(od.a)}</span>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              })()}
 
               ${!isLocked ? `
                 <div class="flex items-center justify-between gap-2 mt-3.5 pt-2.5" style="border-top:1px solid var(--border-card)">
@@ -1361,6 +1391,7 @@
                   <span style="color:var(--text-muted)">הניחוש שלך: ${saved ? `${saved.home}:${saved.away}${saved.auto ? ' 🎲' : ''}` : 'לא נוחש'}</span>
                   <div class="flex items-center gap-2">
                     ${(() => {
+                      if (!m.result) return `<span class="font-bold" style="color:var(--amber-text)">🔒 ננעל בפתיחה</span>`;
                       const s = scorePrediction(saved, m.result, m);
                       const col = s.type === 'exact' ? 'var(--blue-text)' : s.type === 'dir' ? 'var(--green-text)' : 'var(--red-text)';
                       return `<span class="font-extrabold" style="color:${col}">${s.label} (+${s.pts} נק׳)</span>`;
@@ -3137,6 +3168,10 @@
           const awRow = settingsRes.data.find(s => s.key === 'season_awards');
           if (awRow && awRow.value) {
             state.seasonAwards = { champ: null, champPts: 12, scorer: '', scorerPts: 11, ...awRow.value };
+          }
+          const oddsRow = settingsRes.data.find(s => s.key === 'winner_odds');
+          if (oddsRow && oddsRow.value && typeof oddsRow.value === 'object') {
+            state.winnerOdds = { ...DEFAULT_WINNER_ODDS, ...oddsRow.value };
           }
         }
 
