@@ -1130,6 +1130,18 @@
       return 'כבוי';
     }
 
+    function getMatchChallenges(m) {
+      if (!m || !Array.isArray(state.challenges)) return [];
+      const shortTag = `${TEAMS[m.home].short} · ${TEAMS[m.away].short}`;
+      const fullTag = `${TEAMS[m.home].name} · ${TEAMS[m.away].name}`;
+      return state.challenges.filter(c => c.matchId === m.id || (!c.matchId && (c.tag === shortTag || c.tag === fullTag)));
+    }
+
+    function openMatchChallenge(chId) {
+      highlightChallengeId = chId || null;
+      setTab('challenges');
+    }
+
     // ---------------- TAB 1: ראשי ----------------
     function renderHomeTab() {
       const standings = getComputedStandings();
@@ -1364,6 +1376,33 @@
                         <span class="font-black tabular-nums" style="color:${col(od.a)}">${fmt(od.a)}</span>
                       </div>
                     </div>
+                  </div>
+                `;
+              })()}
+
+              ${(() => {
+                const mChs = getMatchChallenges(m);
+                const openUnvoted = mChs.find(c => c.status === 'open' && c.votes && c.votes[state.currentUser] === undefined);
+                const anyOpen = mChs.find(c => c.status === 'open');
+                const firstCh = openUnvoted || anyOpen || mChs[0];
+                const indicatorHtml = mChs.length > 0
+                  ? `<button onclick="openMatchChallenge('${firstCh.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition" style="background:var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)">
+                       ${openUnvoted ? '<span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse"></span>' : ''}
+                       <span>⚡</span>
+                       <span>${openUnvoted ? (mChs.length > 1 ? `יש ${mChs.length} אתגרים פתוחים` : 'יש אתגר פתוח · היכנס') : (anyOpen ? (mChs.length > 1 ? `${mChs.length} אתגרים ✓` : 'אתגר פתוח ✓') : (mChs.length > 1 ? `${mChs.length} אתגרים` : 'אתגר במשחק'))}</span>
+                     </button>`
+                  : `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg surface-sub text-[11px] font-bold" style="color:var(--text-faint)">
+                       <span class="opacity-60">⚡</span><span>ללא אתגר</span>
+                     </span>`;
+                const addBtnHtml = canManageChallenges()
+                  ? `<button onclick="openNewChallengeModal('${m.id}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition shrink-0" style="background:var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)">
+                       <span>+ הוסף אתגר</span><span>⚡</span>
+                     </button>`
+                  : '';
+                return `
+                  <div class="mt-2.5 pt-2 flex items-center justify-between gap-2" style="border-top:1px dashed var(--border-card)">
+                    ${indicatorHtml}
+                    ${addBtnHtml}
                   </div>
                 `;
               })()}
@@ -1895,11 +1934,20 @@
             ? `<div class="inline-flex items-center justify-center min-w-[96px] px-4 py-1.5 rounded-xl ${pillColor} text-base font-black tabular-nums shadow-sm" dir="ltr">${m.result.away} : ${m.result.home}</div>`
             : `<div class="inline-flex items-center justify-center gap-1.5 min-w-[110px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)"><span>🔒</span><span>${predCount}/7 ניחשו</span></div>`;
 
+          const mChs = getMatchChallenges(m);
+          const heroChPill = mChs.length > 0
+            ? `<button onclick="event.stopPropagation();openMatchChallenge('${mChs[0].id}')" class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md transition" style="background:var(--amber-soft);color:var(--amber-text)">⚡ ${mChs.length}</button>`
+            : '';
+
           return `
             <div data-active-match="1" class="shrink-0 w-[232px] rounded-2xl p-3 flex flex-col justify-between transition snap-center" style="background:var(--bg-card);${borderStyle}">
-              <div class="flex items-center justify-between gap-1.5 mb-2">
+              <div class="flex items-center justify-between gap-1 mb-2">
                 ${topBadge}
-                ${isMainAdmin() ? `<button onclick="event.stopPropagation();openAdminScoreModal('${m.id}')" class="text-[10px] font-extrabold px-2 py-0.5 rounded-md transition" style="background:var(--bg-sub);color:var(--green-text)">${isLive || isFin ? 'עדכן' : 'מנהל'}</button>` : `<span class="text-[10px] font-semibold" style="color:var(--text-faint)">${m.stadium || ''}</span>`}
+                <div class="flex items-center gap-1 shrink-0">
+                  ${heroChPill}
+                  ${canManageChallenges() ? `<button onclick="event.stopPropagation();openNewChallengeModal('${m.id}')" class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md transition" style="background:var(--amber-soft);color:var(--amber-text)">+ אתגר</button>` : ''}
+                  ${isMainAdmin() ? `<button onclick="event.stopPropagation();openAdminScoreModal('${m.id}')" class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md transition" style="background:var(--bg-sub);color:var(--green-text)">${isLive || isFin ? 'עדכן' : 'תוצאה'}</button>` : (!heroChPill ? `<span class="text-[10px] font-semibold" style="color:var(--text-faint)">${m.stadium || ''}</span>` : '')}
+                </div>
               </div>
 
               <div class="grid grid-cols-2 gap-2 items-start my-1">
@@ -1921,6 +1969,7 @@
         }
 
         // Adjacent compact preview card (Tiko-inspired staggered crests + score/time pill + viewer-outcome border & score color if live/finished)
+        const adjChs = getMatchChallenges(m);
         const miniPill = (isLive || isFin)
           ? `<div class="min-w-[68px] px-2.5 py-1 rounded-lg ${pillColor} text-xs font-black tabular-nums text-center" dir="ltr">${m.result.away} : ${m.result.home}</div>`
           : `<div class="min-w-[68px] px-2 py-1 rounded-lg surface-sub text-[11px] font-extrabold text-center tabular-nums" style="color:var(--text-body)">${shortTime}</div>`;
@@ -1931,8 +1980,9 @@
 
         return `
           <button onclick="selectFriendMatch('${m.id}')" class="shrink-0 w-[132px] rounded-2xl p-2.5 flex flex-col justify-between transition hover:opacity-100 ${viewerOutcome ? 'opacity-100' : 'opacity-90'} snap-center" style="background:var(--bg-card);${adjBorder}">
-            <div class="w-full text-center text-[10px] font-bold truncate" style="color:${isLive ? '#EF4444' : 'var(--text-faint)'}">
-              ${isLive ? `🔴 חי · ${m.minute || "64'"}` : (isFin ? 'הסתיים' : shortDay)}
+            <div class="w-full flex items-center justify-center gap-1 text-[10px] font-bold truncate" style="color:${isLive ? '#EF4444' : 'var(--text-faint)'}">
+              <span class="truncate">${isLive ? `🔴 חי · ${m.minute || "64'"}` : (isFin ? 'הסתיים' : shortDay)}</span>
+              ${adjChs.length > 0 ? '<span class="shrink-0 text-[10px]" style="color:var(--amber-text)">⚡</span>' : ''}
             </div>
 
             <div class="relative w-full h-[66px] my-1">
@@ -1950,9 +2000,10 @@
         const isMe = u.id === state.currentUser;
         // Challenge points earned specifically on this match (if any resolved challenge linked) or 0
         let matchChPts = 0;
-        (state.challenges || []).forEach(c => {
-          if (c.status === 'resolved' && c.matchId === match.id && c.bets && c.bets[u.id] === c.winnerIndex) {
-            matchChPts += 1;
+        getMatchChallenges(match).forEach(c => {
+          if (c.status === 'resolved') {
+            if (c.type === 'choice' && c.correctOption !== null && c.votes && c.votes[u.id] === c.correctOption) matchChPts += 1;
+            else if (c.type === 'free' && Array.isArray(c.manualWinners) && c.manualWinners.includes(u.id)) matchChPts += 1;
           }
         });
 
@@ -2477,8 +2528,23 @@
       showMiniToast('הגדרות האלופה ומלך השערים נשמרו והטבלה עודכנה 🏆');
     }
 
-    function openNewChallengeModal() {
+    function openNewChallengeModal(preselectedMatchId = '') {
       if (!canManageChallenges()) return;
+      const openMatches = state.matches.filter(m => m.status !== 'finished');
+      const rounds = [...new Set(openMatches.map(m => m.round))].sort((a, b) => a - b);
+      const matchOptionsHtml = rounds.map(r => {
+        const list = openMatches.filter(m => m.round === r);
+        return `<optgroup label="מחזור ${r}">` + list.map(m => {
+          const lbl = `${TEAMS[m.home].short} · ${TEAMS[m.away].short}`;
+          return `<option value="${m.id}" ${preselectedMatchId === m.id ? 'selected' : ''}>${lbl}</option>`;
+        }).join('') + `</optgroup>`;
+      }).join('');
+
+      const preMatch = preselectedMatchId ? state.matches.find(x => x.id === preselectedMatchId) : null;
+      const placeholderQ = preMatch
+        ? `למשל: מי תכבוש ראשונה ב-${TEAMS[preMatch.home].short} נגד ${TEAMS[preMatch.away].short}?`
+        : 'למשל: מי תכבוש ראשונה בסמי עופר?';
+
       openModal(`
         <div class="p-5 overflow-y-auto">
           <div class="flex items-center justify-between mb-4">
@@ -2488,7 +2554,7 @@
           <div class="space-y-3">
             <div>
               <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">שאלת האתגר</label>
-              <input id="ch-q" type="text" placeholder="למשל: מי תכבוש ראשונה בסמי עופר?" class="surface-input w-full rounded-xl px-3.5 py-2.5 text-sm focus:outline-none" />
+              <input id="ch-q" type="text" placeholder="${placeholderQ}" class="surface-input w-full rounded-xl px-3.5 py-2.5 text-sm focus:outline-none" />
             </div>
             <div class="grid grid-cols-2 gap-2.5">
               <div>
@@ -2500,11 +2566,9 @@
               </div>
               <div>
                 <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">משחק / קטגוריה</label>
-                <select id="ch-tag" class="surface-input w-full rounded-xl px-3 py-2.5 text-xs focus:outline-none">
-                  <option value="מכבי חיפה · מכבי ת״א">מכבי חיפה · מכבי ת״א</option>
-                  <option value="הפועל ת״א · הפועל חיפה">הפועל ת״א · הפועל חיפה</option>
-                  <option value="מכבי נתניה · בית״ר">מכבי נתניה · בית״ר</option>
-                  <option value="אתגר מחזור 15">אתגר כללי למחזור 15</option>
+                <select id="ch-match" class="surface-input w-full rounded-xl px-3 py-2.5 text-xs focus:outline-none">
+                  ${matchOptionsHtml}
+                  <option value="__general__" ${!preselectedMatchId ? '' : ''}>אתגר כללי למחזור</option>
                 </select>
               </div>
             </div>
@@ -2531,11 +2595,14 @@
       if (!canManageChallenges()) return;
       const q = document.getElementById('ch-q').value.trim();
       const type = document.getElementById('ch-type').value;
-      const tag = document.getElementById('ch-tag').value;
+      const selVal = document.getElementById('ch-match').value;
+      const linkedMatch = selVal && selVal !== '__general__' ? state.matches.find(x => x.id === selVal) : null;
+      const matchId = linkedMatch ? linkedMatch.id : null;
+      const tag = linkedMatch ? `${TEAMS[linkedMatch.home].short} · ${TEAMS[linkedMatch.away].short}` : 'אתגר כללי למחזור';
       const opts = type === 'choice' ? document.getElementById('ch-opts').value.split(',').map(s => s.trim()).filter(Boolean) : [];
       if (!q || (type === 'choice' && opts.length < 2)) { showMiniToast('הזן שאלה ולפחות 2 אפשרויות'); return; }
       const newCh = {
-        id: 'ch_' + Date.now(), tag, question: q, type, points: 1, status: 'open',
+        id: 'ch_' + Date.now(), matchId, tag, question: q, type, points: 1, status: 'open',
         createdBy: getCurrentUserObj().name, options: opts, votes: {}, correctOption: null, correctText: '', manualWinners: []
       };
       state.challenges.unshift(newCh);
