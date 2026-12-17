@@ -2,11 +2,10 @@
   "name": "המהמרים מהכרמל",
   "short_name": "מהמרי הכרמל",
   "description": "ליגת הניחושים של הירוקים מהכרמל · ליגת העל 2026/27",
-  "start_url": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#050709",
-  "theme_color": "#0B0E12",
+  "background_color": "#F4F6F9",
+  "theme_color": "#F4F6F9",
   "lang": "he",
   "dir": "rtl",
   "icons": [
