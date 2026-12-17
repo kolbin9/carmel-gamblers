@@ -1936,8 +1936,8 @@
 
           const mChs = getMatchChallenges(m);
           const heroChPill = mChs.length > 0
-            ? `<button onclick="event.stopPropagation();openMatchChallenge('${mChs[0].id}')" class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md transition" style="background:var(--amber-soft);color:var(--amber-text)">⚡ ${mChs.length}</button>`
-            : '';
+            ? `<button onclick="event.stopPropagation();openMatchChallenge('${mChs[0].id}')" class="text-[10px] font-extrabold px-2 py-0.5 rounded-md transition" style="background:var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)">⚡ ${mChs.length > 1 ? `${mChs.length} אתגרים` : 'יש אתגר'}</button>`
+            : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md surface-sub" style="color:var(--text-faint)"><span class="opacity-60">⚡</span> ללא אתגר</span>`;
 
           return `
             <div data-active-match="1" class="shrink-0 w-[232px] rounded-2xl p-3 flex flex-col justify-between transition snap-center" style="background:var(--bg-card);${borderStyle}">
@@ -1945,8 +1945,7 @@
                 ${topBadge}
                 <div class="flex items-center gap-1 shrink-0">
                   ${heroChPill}
-                  ${canManageChallenges() ? `<button onclick="event.stopPropagation();openNewChallengeModal('${m.id}')" class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md transition" style="background:var(--amber-soft);color:var(--amber-text)">+ אתגר</button>` : ''}
-                  ${isMainAdmin() ? `<button onclick="event.stopPropagation();openAdminScoreModal('${m.id}')" class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md transition" style="background:var(--bg-sub);color:var(--green-text)">${isLive || isFin ? 'עדכן' : 'תוצאה'}</button>` : (!heroChPill ? `<span class="text-[10px] font-semibold" style="color:var(--text-faint)">${m.stadium || ''}</span>` : '')}
+                  ${isMainAdmin() ? `<button onclick="event.stopPropagation();openAdminScoreModal('${m.id}')" class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md transition" style="background:var(--bg-sub);color:var(--green-text)">${isLive || isFin ? 'עדכן' : 'תוצאה'}</button>` : ''}
                 </div>
               </div>
 
@@ -1982,7 +1981,7 @@
           <button onclick="selectFriendMatch('${m.id}')" class="shrink-0 w-[132px] rounded-2xl p-2.5 flex flex-col justify-between transition hover:opacity-100 ${viewerOutcome ? 'opacity-100' : 'opacity-90'} snap-center" style="background:var(--bg-card);${adjBorder}">
             <div class="w-full flex items-center justify-center gap-1 text-[10px] font-bold truncate" style="color:${isLive ? '#EF4444' : 'var(--text-faint)'}">
               <span class="truncate">${isLive ? `🔴 חי · ${m.minute || "64'"}` : (isFin ? 'הסתיים' : shortDay)}</span>
-              ${adjChs.length > 0 ? '<span class="shrink-0 text-[10px]" style="color:var(--amber-text)">⚡</span>' : ''}
+              ${adjChs.length > 0 ? '<span class="shrink-0 text-[10px]" style="color:var(--amber-text)" title="יש אתגר במשחק">⚡</span>' : '<span class="shrink-0 text-[10px] opacity-25" title="ללא אתגר">⚡</span>'}
             </div>
 
             <div class="relative w-full h-[66px] my-1">
