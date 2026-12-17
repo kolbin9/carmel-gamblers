@@ -1,6 +1,7 @@
 // Automated Web Push + Live Winner Odds + Live Scores Sync Worker for "המהמרים מהכרמל"
 // Runs via GitHub Actions every 5 minutes (100% free).
-import webpush from 'web-push';
+import { createRequire } from 'module';
+const webpush = createRequire(import.meta.url)('web-push');
 
 const SB_URL = 'https://qgkaubsktblamumyjjbw.supabase.co/rest/v1';
 const SB_KEY = 'sb_publishable_2noPRUZUlfqX46XIqll8aA_HKIXdoO1';
