@@ -14,6 +14,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script>window.IS_LIVE_DEPLOY = true;</script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     :root, html.theme-light {
@@ -224,7 +226,7 @@
               <h1 class="text-[15px] font-extrabold tracking-tight truncate" style="color: var(--text-main);">המהמרים מהכרמל</h1>
               <span class="text-[#EAB308] text-xs leading-none">★★★</span>
             </div>
-            <p class="text-[11px] truncate" style="color: var(--text-muted);">ליגת העל 2026/27 · מחזורים 15–26</p>
+            <p id="header-subtitle" class="text-[11px] truncate" style="color: var(--text-muted);">ליגת העל 2026/27 · מחזורים 15–26</p>
           </div>
         </div>
 
@@ -491,7 +493,25 @@
     // =========================================================================
     // 3. STATE, THEME (LIGHT DEFAULT!), AUTO-GUESS FALLBACK & PERMISSIONS
     // =========================================================================
-    const STORAGE_KEY = 'carmel_gamblers_v7';
+    const STORAGE_KEY = 'carmel_gamblers_v8_live';
+    const PERSONAL_TOKEN_STORAGE = 'carmel_personal_token_v1';
+    const SB_URL = 'https://qgkaubsktblamumyjjbw.supabase.co';
+    const SB_KEY = 'sb_publishable_2noPRUZUlfqX46XIqll8aA_HKIXdoO1';
+    const PERSONAL_TOKENS = {
+      'kb7m4x9p': 'kobi',
+      'sh5v8n2q': 'shai',
+      'hm3r9t6w': 'haim',
+      'pb4k2y8z': 'pablo',
+      'gy9c5f3d': 'stfnino',
+      'gl6w3h7j': 'gilad',
+      'mr2q8b5v': 'maor'
+    };
+    const DEFAULT_ADMIN_IDS = ['kobi', 'shai'];
+    let sbClient = null;
+    let sbConnected = false;
+    let liveSyncInFlight = false;
+    let presenceRecorded = false;
+    let seenAdminEventIds = new Set();
     const DEFAULT_NOTIF_PREFS = {
       beforeRound: true,
       beforeRoundMinutes: 60,
@@ -519,7 +539,10 @@
           parsed.theme = parsed.theme === 'dark' ? 'dark' : 'light';
           parsed.notifPrefs = { ...DEFAULT_NOTIF_PREFS, ...(parsed.notifPrefs || {}) };
           parsed.autoGuessByUser = parsed.autoGuessByUser || {};
-          parsed.seasonAwards = parsed.seasonAwards || { champ: null, champPts: 10, scorer: '', scorerPts: 5 };
+          parsed.adminIds = Array.isArray(parsed.adminIds) && parsed.adminIds.length ? parsed.adminIds : [...DEFAULT_ADMIN_IDS];
+          parsed.seasonAwards = parsed.seasonAwards || { champ: null, champPts: 12, scorer: '', scorerPts: 11 };
+          parsed.playerPresence = parsed.playerPresence || {};
+          parsed.adminEvents = parsed.adminEvents || [];
           parsed.homeRoundFilter = parsed.homeRoundFilter ?? 'all';
           parsed.friendsRoundFilter = parsed.friendsRoundFilter || 15;
           parsed.notifSubTab = parsed.notifSubTab || 'prefs';
@@ -531,8 +554,10 @@
       return {
         theme: 'light',
         currentUser: 'kobi',
-        adminId: 'kobi',
-        challengeCreators: ['kobi'],
+        adminIds: [...DEFAULT_ADMIN_IDS],
+        challengeCreators: [...DEFAULT_ADMIN_IDS],
+        playerPresence: {},
+        adminEvents: [],
         activeView: 'home',
         previousView: 'home',
         homeRoundFilter: 'all',
@@ -543,7 +568,7 @@
         selectedFriendMatchId: INITIAL_MATCHES[0].id,
         notifPrefs: { ...DEFAULT_NOTIF_PREFS },
         autoGuessByUser: {},
-        seasonAwards: { champ: null, champPts: 10, scorer: '', scorerPts: 5 },
+        seasonAwards: { champ: null, champPts: 12, scorer: '', scorerPts: 11 },
         users: JSON.parse(JSON.stringify(INITIAL_USERS)),
         matches: JSON.parse(JSON.stringify(INITIAL_MATCHES)),
         challenges: [],
@@ -553,24 +578,6 @@
     }
 
     let state = loadState();
-    (function enforceUrlIdentity() {
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const adminParam = (params.get('admin') || '').toLowerCase();
-        const userParam = (params.get('user') || '').toLowerCase();
-        const validIds = state.users.map(u => u.id);
-        if (adminParam === 'kobi') {
-          state.currentUser = 'kobi';
-          saveState();
-        } else if (userParam && userParam !== 'kobi' && validIds.includes(userParam)) {
-          state.currentUser = userParam;
-          saveState();
-        } else if (state.currentUser === 'kobi' || !validIds.includes(state.currentUser)) {
-          state.currentUser = 'haim';
-          saveState();
-        }
-      } catch (e) {}
-    })();
     let highlightChallengeId = null;
     let pushTimeout = null;
 
@@ -598,8 +605,23 @@
       render();
     }
 
-    function isMainAdmin(uid = state.currentUser) { return uid === state.adminId; }
-    function canManageChallenges(uid = state.currentUser) { return uid === state.adminId || state.challengeCreators.includes(uid); }
+    function isMainAdmin(uid = state.currentUser) {
+      const admins = Array.isArray(state.adminIds) ? state.adminIds : DEFAULT_ADMIN_IDS;
+      return admins.includes(uid);
+    }
+    function canManageChallenges(uid = state.currentUser) {
+      return isMainAdmin(uid) || (Array.isArray(state.challengeCreators) && state.challengeCreators.includes(uid));
+    }
+    function isPlayoffMatch(match) {
+      if (!match) return false;
+      return match.stage === 'upper_playoff' || match.stage === 'lower_playoff' || (Number(match.round) >= 27);
+    }
+    function isMatchLocked(match) {
+      if (!match) return true;
+      if (match.status !== 'upcoming') return true;
+      if (!match.tbdTime && match.kickoffISO && getNowMs() >= new Date(match.kickoffISO).getTime()) return true;
+      return false;
+    }
     function saveState() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {} }
     function getCurrentUserObj() { return state.users.find(u => u.id === state.currentUser) || state.users[0]; }
 
@@ -614,27 +636,35 @@
     }
 
     // =========================================================================
-    // 4. SCORING (+3 EXACT, +1 DIR, +1 CHALLENGE, +MANUAL SEASON AWARDS)
+    // 4. SCORING (REGULAR: 3/1, PLAYOFFS: 5/2, CHALLENGES: +1, CHAMP: 12, SCORER: 11)
     // =========================================================================
-    function scorePrediction(pred, result) {
+    function scorePrediction(pred, result, match = null) {
       if (!pred || !result) return { type: 'none', pts: 0, label: 'לא ניחש' };
-      if (pred.home === result.home && pred.away === result.away) return { type: 'exact', pts: 3, label: 'בול' };
+      const playoff = isPlayoffMatch(match);
+      if (pred.home === result.home && pred.away === result.away) {
+        return { type: 'exact', pts: playoff ? 5 : 3, label: 'בול' };
+      }
       const pDiff = pred.home - pred.away;
       const rDiff = result.home - result.away;
-      if ((pDiff > 0 && rDiff > 0) || (pDiff < 0 && rDiff < 0) || (pDiff === 0 && rDiff === 0)) return { type: 'dir', pts: 1, label: 'כיוון' };
+      if ((pDiff > 0 && rDiff > 0) || (pDiff < 0 && rDiff < 0) || (pDiff === 0 && rDiff === 0)) {
+        return { type: 'dir', pts: playoff ? 2 : 1, label: 'כיוון' };
+      }
       return { type: 'miss', pts: 0, label: 'טעות' };
     }
 
     function getComputedStandings() {
-      const aw = state.seasonAwards || {};
+      const aw = state.seasonAwards || { champPts: 12, scorerPts: 11 };
       const rows = state.users.map(u => {
         let exact = u.exact, dir = u.dir, miss = u.miss, chPts = u.challengePts, seasonPts = 0;
+        let baseMatchPts = u.exact * 3 + u.dir * 1;
+        let newMatchPts = 0;
         state.matches.forEach(m => {
           if ((m.status === 'finished' || m.status === 'live') && m.result) {
-            const s = scorePrediction(m.predictions[u.id], m.result);
+            const s = scorePrediction(m.predictions[u.id], m.result, m);
             if (s.type === 'exact') exact += 1;
             else if (s.type === 'dir') dir += 1;
             else if (s.type === 'miss') miss += 1;
+            newMatchPts += s.pts;
           }
         });
         state.challenges.forEach(c => {
@@ -646,26 +676,56 @@
         if (aw.champ && u.champ && u.champ === aw.champ) seasonPts += (Number(aw.champPts) || 0);
         if (aw.scorer && u.scorer && !['אין מלך שערים', 'לא נבחר'].includes(u.scorer) && u.scorer.toLowerCase().includes(aw.scorer.trim().toLowerCase())) seasonPts += (Number(aw.scorerPts) || 0);
 
-        return { ...u, exact, dir, miss, chPts, seasonPts, total: exact * 3 + dir * 1 + chPts + seasonPts };
+        return { ...u, exact, dir, miss, chPts, seasonPts, total: baseMatchPts + newMatchPts + chPts + seasonPts };
       });
       rows.sort((a, b) => b.total - a.total || b.exact - a.exact || b.dir - a.dir);
       return rows;
     }
 
-    // Apply automatic fallback guess for any player who forgot before kickoff!
-    function applyAutoGuessesForMatch(match) {
+    function seededInt(seedStr, lo, hi) {
+      let h = 2166136261;
+      for (let i = 0; i < seedStr.length; i++) {
+        h ^= seedStr.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return lo + (Math.abs(h) % (hi - lo + 1));
+    }
+
+    // Apply deterministic automatic fallback guess for any player who forgot before kickoff!
+    function applyAutoGuessesForMatch(match, syncRemote = false) {
+      const created = [];
       state.users.forEach(u => {
         if (match.predictions[u.id]) return;
         const cfg = getUserAutoGuess(u.id);
+        let pred = null;
         if (cfg.mode === 'random') {
           const lo = Math.min(cfg.min, cfg.max);
           const hi = Math.max(cfg.min, cfg.max);
-          const rand = () => Math.floor(Math.random() * (hi - lo + 1)) + lo;
-          match.predictions[u.id] = { home: rand(), away: rand(), auto: true };
+          pred = {
+            home: seededInt(`${match.id}_${u.id}_H`, lo, hi),
+            away: seededInt(`${match.id}_${u.id}_A`, lo, hi),
+            auto: true
+          };
         } else if (cfg.mode === 'fixed') {
-          match.predictions[u.id] = { home: cfg.fixedHome, away: cfg.fixedAway, auto: true };
+          pred = { home: cfg.fixedHome, away: cfg.fixedAway, auto: true };
+        }
+        if (pred) {
+          match.predictions[u.id] = pred;
+          created.push({ user_id: u.id, ...pred });
         }
       });
+      if (syncRemote && created.length && sbClient) {
+        created.forEach(item => {
+          sbClient.from('match_predictions').upsert({
+            match_id: match.id,
+            user_id: item.user_id,
+            home_score: item.home,
+            away_score: item.away,
+            is_auto: true,
+            updated_at: new Date().toISOString()
+          }).then(() => {}).catch(() => {});
+        });
+      }
     }
 
     // =========================================================================
@@ -742,9 +802,7 @@
     // =========================================================================
     // 6. LIVE COUNTDOWN
     // =========================================================================
-    const SESSION_START_MS = Date.now();
-    const ANCHOR_DATE_MS = new Date('2026-12-16T21:50:00+02:00').getTime();
-    function getNowMs() { return ANCHOR_DATE_MS + (Date.now() - SESSION_START_MS); }
+    function getNowMs() { return Date.now(); }
 
     function formatCountdownParts(iso) {
       const diff = Math.max(0, new Date(iso).getTime() - getNowMs());
@@ -787,10 +845,19 @@
       av.textContent = u.initials;
       av.style.backgroundColor = u.color;
       document.getElementById('header-username').textContent = u.name;
+      const subEl = document.getElementById('header-subtitle');
+      if (subEl) {
+        if (sbConnected) {
+          subEl.innerHTML = '<span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-[#16A34A] inline-block"></span>מחובר ללייב · ליגת העל 26/27</span>';
+        } else if (window.IS_LIVE_DEPLOY) {
+          subEl.textContent = 'מתחבר לשרת... · ליגת העל 26/27';
+        }
+      }
     }
 
     function handleHeaderUserClick() {
-      if (isMainAdmin()) openUserModal();
+      if (window.IS_LIVE_DEPLOY) openPlayerProfile(state.currentUser);
+      else if (isMainAdmin()) openUserModal();
       else openPlayerProfile(state.currentUser);
     }
 
@@ -821,6 +888,8 @@
         setTab(state.previousView || 'home');
         return;
       }
+      const hadUnread = state.notifications.some(n => !n.read);
+      if (hadUnread) state.notifSubTab = 'history';
       state.notifications.forEach(n => n.read = true);
       if (!['notifications', 'profile'].includes(state.activeView)) {
         state.previousView = state.activeView;
@@ -908,7 +977,7 @@
         }
       } else {
         const filtered = finishedMatches.filter(m => {
-          const s = scorePrediction(m.predictions[p.id], m.result);
+          const s = scorePrediction(m.predictions[p.id], m.result, m);
           if (tab === 'exact') return s.type === 'exact';
           if (tab === 'dir') return s.type === 'dir';
           return true;
@@ -924,7 +993,7 @@
         } else {
           historyCards = filtered.map(m => {
             const pred = m.predictions[p.id];
-            const s = scorePrediction(pred, m.result);
+            const s = scorePrediction(pred, m.result, m);
             const stripBg = s.type === 'exact' ? 'var(--blue-soft)' : (s.type === 'dir' ? 'var(--green-soft)' : 'var(--red-soft)');
             const stripColor = s.type === 'exact' ? 'var(--blue-text)' : (s.type === 'dir' ? 'var(--green-text)' : 'var(--red-text)');
             return `
@@ -1182,7 +1251,7 @@
           const hasSaved = Boolean(saved);
           const isDirty = saved && (draft.home !== saved.home || draft.away !== saved.away);
           const p = formatCountdownParts(m.kickoffISO);
-          const isLocked = m.status !== 'upcoming';
+          const isLocked = isMatchLocked(m);
           const submittedCount = Object.keys(m.predictions).length;
 
           const homeLiveOutcome = (m.status === 'live' || m.status === 'finished') ? getViewerMatchOutcome(m) : null;
@@ -1274,7 +1343,7 @@
                   <span style="color:var(--text-muted)">הניחוש שלך: ${saved ? `${saved.home}:${saved.away}${saved.auto ? ' 🎲' : ''}` : 'לא נוחש'}</span>
                   <div class="flex items-center gap-2">
                     ${(() => {
-                      const s = scorePrediction(saved, m.result);
+                      const s = scorePrediction(saved, m.result, m);
                       const col = s.type === 'exact' ? 'var(--blue-text)' : s.type === 'dir' ? 'var(--green-text)' : 'var(--red-text)';
                       return `<span class="font-extrabold" style="color:${col}">${s.label} (+${s.pts} נק׳)</span>`;
                     })()}
@@ -1296,7 +1365,7 @@
 
     function adjustScore(matchId, side, delta) {
       const m = state.matches.find(x => x.id === matchId);
-      if (!m || m.status !== 'upcoming') return;
+      if (!m || isMatchLocked(m)) { showMiniToast('המשחק כבר ננעל לניחושים 🔒'); return; }
       const cur = state.draftScores[matchId] || m.predictions[state.currentUser] || { home: 0, away: 0 };
       state.draftScores[matchId] = { ...cur, [side]: Math.max(0, Math.min(9, cur[side] + delta)) };
       saveState();
@@ -1305,22 +1374,24 @@
 
     function confirmPrediction(matchId) {
       const m = state.matches.find(x => x.id === matchId);
-      if (!m || m.status !== 'upcoming') return;
+      if (!m || isMatchLocked(m)) { showMiniToast('המשחק כבר ננעל לניחושים 🔒'); return; }
       const cur = state.draftScores[matchId] || m.predictions[state.currentUser] || { home: 0, away: 0 };
       m.predictions[state.currentUser] = { home: cur.home, away: cur.away, auto: false };
       delete state.draftScores[matchId];
       saveState();
       render();
-      showMiniToast(`נשמר: ${TEAMS[m.home].short} ${cur.home}:${cur.away} ${TEAMS[m.away].short}`);
+      sbSyncPrediction(matchId, state.currentUser, cur.home, cur.away, false);
+      showMiniToast(`נשמר בלייב: ${TEAMS[m.home].short} ${cur.home}:${cur.away} ${TEAMS[m.away].short} ✓`);
     }
 
     function clearPrediction(matchId) {
       const m = state.matches.find(x => x.id === matchId);
-      if (!m || m.status !== 'upcoming') return;
+      if (!m || isMatchLocked(m)) { showMiniToast('לא ניתן למחוק אחרי שריקת הפתיחה 🔒'); return; }
       delete m.predictions[state.currentUser];
       delete state.draftScores[matchId];
       saveState();
       render();
+      sbDeletePrediction(matchId, state.currentUser);
       showMiniToast('הניחוש נמחק');
     }
 
@@ -1381,9 +1452,9 @@
       if (state.notifSubTab === 'history') {
         const list = state.notifications.length > 0
           ? state.notifications.map(n => `
-            <button onclick="${n.highlightId ? `highlightChallengeId='${n.highlightId}';` : ''} setTab('${n.targetView || 'home'}')" class="w-full text-right p-3.5 rounded-2xl surface-card transition flex items-start gap-3">
+            <button onclick="${n.type === 'login' ? `openAdminPanelModal('logins')` : `${n.highlightId ? `highlightChallengeId='${n.highlightId}';` : ''} setTab('${n.targetView || 'home'}')`}" class="w-full text-right p-3.5 rounded-2xl surface-card transition flex items-start gap-3">
               <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-base" style="background:${n.type === 'challenge' ? 'var(--amber-soft)' : 'var(--green-soft)'};color:${n.type === 'challenge' ? 'var(--amber-text)' : 'var(--green-text)'}">
-                ${n.type === 'challenge' ? '⚡' : '⏰'}
+                ${n.type === 'challenge' ? '⚡' : (n.type === 'login' ? '🟢' : '⏰')}
               </div>
               <div class="flex-1 min-w-0">
                 <div class="flex items-center justify-between gap-2">
@@ -1476,12 +1547,14 @@
       state.notifPrefs[key] = !state.notifPrefs[key];
       saveState();
       render();
+      sbSyncNotifPrefs();
       showMiniToast(state.notifPrefs[key] ? 'ההתראה הופעלה ✓' : 'ההתראה כובתה');
     }
     function setBeforeRoundMinutes(mins) {
       state.notifPrefs.beforeRoundMinutes = mins;
       saveState();
       render();
+      sbSyncNotifPrefs();
       const lbl = mins === 30 ? '30 דקות' : (mins === 60 ? 'שעה' : '3 שעות');
       showMiniToast(`תזכורת מחזור עודכנה ל-${lbl} לפני הפתיחה`);
     }
@@ -1654,6 +1727,7 @@
       highlightChallengeId = null;
       saveState();
       render();
+      sbSyncChallengeChoiceBet(chId, state.currentUser, optIdx);
       showMiniToast(`הבחירה נשמרה: ${c.options[optIdx]}`);
     }
 
@@ -1666,6 +1740,7 @@
       highlightChallengeId = null;
       saveState();
       render();
+      sbSyncChallengeFreeVote(chId, state.currentUser, val);
       showMiniToast(`ההימור נשמר: "${val}"`);
     }
 
@@ -1676,6 +1751,7 @@
       c.status = 'locked';
       saveState();
       render();
+      sbUpsertChallenge(c);
       showMiniToast('האתגר ננעל להצבעות 🔒');
     }
 
@@ -1683,7 +1759,7 @@
       if (!m || (m.status !== 'live' && m.status !== 'finished') || !m.result) return null;
       const myPred = (m.predictions || {})[state.currentUser];
       if (!myPred) return null;
-      return scorePrediction(myPred, m.result);
+      return scorePrediction(myPred, m.result, m);
     }
 
     function getOutcomeFrameStyle(outcome, prominent = false) {
@@ -1824,7 +1900,7 @@
 
         if (pred) {
           if (hasKickedOff) {
-            const s = scorePrediction(pred, match.result);
+            const s = scorePrediction(pred, match.result, match);
             const pillBg = s.type === 'exact'
               ? 'bg-[#2563EB] text-white shadow-sm'
               : (s.type === 'dir' ? 'bg-[#15803D] text-white shadow-sm' : 'bg-[#DC2626] text-white shadow-sm');
@@ -2167,36 +2243,84 @@
       saveState();
       closeModal();
       render();
+      sbSyncAutoGuess(state.currentUser, state.autoGuessByUser[state.currentUser]);
       showMiniToast(`ניחוש אוטומטי נשמר: ${formatAutoGuessShort(autoGuessDraft)}`);
     }
 
-    // --- ADMIN PANEL (PERMISSIONS + MANUAL SEASON CHAMPION & TOP SCORER AWARDS) ---
-    function openAdminPanelModal(tab = 'perms') {
+    function formatHebDateTime(iso) {
+      if (!iso) return '';
+      try {
+        const d = new Date(iso);
+        return d.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      } catch (e) { return ''; }
+    }
+
+    // --- ADMIN PANEL (LOGINS TRACKER + PERMISSIONS + MANUAL SEASON AWARDS) ---
+    function openAdminPanelModal(tab = 'logins') {
       if (!isMainAdmin()) return;
 
+      const joinedCount = state.users.filter(u => state.playerPresence && state.playerPresence[u.id] && state.playerPresence[u.id].first_seen_at).length;
+
       const tabsHtml = `
-        <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl surface-sub mb-4">
-          <button onclick="openAdminPanelModal('perms')" class="py-2 rounded-lg text-xs font-extrabold transition" style="${tab === 'perms' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
+        <div class="grid grid-cols-3 gap-1 p-1 rounded-xl surface-sub mb-4">
+          <button onclick="openAdminPanelModal('logins')" class="py-2 rounded-lg text-[11px] font-extrabold transition" style="${tab === 'logins' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
+            כניסות (${joinedCount}/7)
+          </button>
+          <button onclick="openAdminPanelModal('perms')" class="py-2 rounded-lg text-[11px] font-extrabold transition" style="${tab === 'perms' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
             מורשי אתגרים
           </button>
-          <button onclick="openAdminPanelModal('season')" class="py-2 rounded-lg text-xs font-extrabold transition" style="${tab === 'season' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
-            אלופה ומלך שערים
+          <button onclick="openAdminPanelModal('season')" class="py-2 rounded-lg text-[11px] font-extrabold transition" style="${tab === 'season' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
+            אלופה ומלך
           </button>
         </div>
       `;
 
       let contentHtml = '';
-      if (tab === 'perms') {
+      if (tab === 'logins') {
         contentHtml = `
-          <p class="text-xs mb-3" style="color:var(--text-muted)">כפתור המגן גלוי רק לך. קבע מי מהחברים יוכל ליצור אתגרים ולהזין תוצאות:</p>
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <p class="text-xs" style="color:var(--text-muted)">מעקב חי אחרי כל חבר שהתחבר ללינק האישי שלו:</p>
+            <button onclick="hydrateFromSupabase().then(() => openAdminPanelModal('logins'))" class="text-[11px] font-extrabold px-2.5 py-1 rounded-lg surface-btn shrink-0">רענן ↻</button>
+          </div>
           <div class="space-y-2">
             ${state.users.map(u => {
-              const isAdmin = u.id === state.adminId;
+              const pres = (state.playerPresence || {})[u.id];
+              const joined = Boolean(pres && pres.first_seen_at);
+              const isAdm = isMainAdmin(u.id);
+              return `
+                <div class="flex items-center justify-between gap-2.5 p-2.5 rounded-xl surface-sub">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0" style="background:${u.color}">${u.initials}</div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-extrabold truncate flex items-center gap-1" style="color:var(--text-main)">
+                        <span>${u.name}</span>
+                        ${isAdm ? '<span class="text-[10px] px-1.5 py-0.5 rounded font-bold" style="background:var(--green-soft);color:var(--green-text)">מנהל</span>' : ''}
+                      </div>
+                      <div class="text-[10px] font-semibold mt-0.5" style="color:${joined ? 'var(--green-text)' : 'var(--text-faint)'}">
+                        ${joined ? `כניסה ראשונה: ${formatHebDateTime(pres.first_seen_at)}${pres.device_info ? ' · ' + pres.device_info : ''}` : 'טרם פתח את הלינק'}
+                      </div>
+                    </div>
+                  </div>
+                  <span class="shrink-0 px-2 py-1 rounded-lg text-[10px] font-extrabold" style="${joined ? 'background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)' : 'background:var(--bg-card);border:1px solid var(--border-card);color:var(--text-faint)'}">
+                    ${joined ? '✓ התחבר' : '⏳ ממתין'}
+                  </span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <button onclick="closeModal()" class="w-full mt-4 py-3 rounded-xl bg-[#16A34A] text-white text-xs font-extrabold">סגור</button>
+        `;
+      } else if (tab === 'perms') {
+        contentHtml = `
+          <p class="text-xs mb-3" style="color:var(--text-muted)">כפתור המגן גלוי רק למנהלים (קובי ושי). ניתן להרשות גם לחברים נוספים ליצור אתגרים:</p>
+          <div class="space-y-2">
+            ${state.users.map(u => {
+              const isAdmin = isMainAdmin(u.id);
               const allowed = canManageChallenges(u.id);
               return `
                 <div class="flex items-center justify-between gap-3 p-3 rounded-xl surface-sub">
                   <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-black text-white shrink-0" style="background:${u.color}">${u.initials}</div>
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0" style="background:${u.color}">${u.initials}</div>
                     <div class="min-w-0">
                       <div class="text-xs font-extrabold truncate" style="color:var(--text-main)">${u.name}</div>
                       <div class="text-[11px] font-semibold" style="color:${isAdmin ? 'var(--green-text)' : (allowed ? 'var(--amber-text)' : 'var(--text-muted)')}">
@@ -2216,9 +2340,9 @@
           <button onclick="closeModal()" class="w-full mt-4 py-3 rounded-xl bg-[#16A34A] text-white text-xs font-extrabold">סגור</button>
         `;
       } else {
-        const aw = state.seasonAwards || { champ: null, champPts: 10, scorer: '', scorerPts: 5 };
+        const aw = state.seasonAwards || { champ: null, champPts: 12, scorer: '', scorerPts: 11 };
         contentHtml = `
-          <p class="text-xs mb-3" style="color:var(--text-muted)">בסיום העונה הזן כאן את האלופה ומלך השערים — הניקוד יתווסף אוטומטית לטבלה לכל מי שפגע.</p>
+          <p class="text-xs mb-3" style="color:var(--text-muted)">בסיום העונה הזן כאן את האלופה (12 נק׳) ומלך השערים (11 נק׳) — הניקוד יתווסף אוטומטית לטבלה לכל מי שפגע.</p>
           <div class="space-y-3">
             <div class="grid grid-cols-[1fr_84px] gap-2">
               <div>
@@ -2237,7 +2361,7 @@
             <div class="grid grid-cols-[1fr_84px] gap-2">
               <div>
                 <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">מלך השערים</label>
-                <input id="aw-scorer" type="text" value="${(aw.scorer || '').replace(/"/g, '&quot;')}" placeholder="למשל: זלאטנוביץ׳" class="surface-input w-full rounded-xl px-3 py-2.5 text-xs" />
+                <input id="aw-scorer" type="text" value="${(aw.scorer || '').replace(/"/g, '&quot;')}" placeholder="למשל: זלטנוביץ׳" class="surface-input w-full rounded-xl px-3 py-2.5 text-xs" />
               </div>
               <div>
                 <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">ניקוד</label>
@@ -2265,12 +2389,14 @@
     }
 
     function toggleCreatorPermission(uid) {
-      if (!isMainAdmin() || uid === state.adminId) return;
-      state.challengeCreators = state.challengeCreators.includes(uid)
-        ? state.challengeCreators.filter(x => x !== uid)
-        : [...state.challengeCreators, uid];
+      if (!isMainAdmin() || isMainAdmin(uid)) return;
+      const nowAllowed = !state.challengeCreators.includes(uid);
+      state.challengeCreators = nowAllowed
+        ? [...state.challengeCreators, uid]
+        : state.challengeCreators.filter(x => x !== uid);
       saveState();
       render();
+      sbSyncCreatorPermission(uid, nowAllowed);
       openAdminPanelModal('perms');
     }
 
@@ -2283,6 +2409,7 @@
         scorerPts: parseInt(document.getElementById('aw-scorer-pts').value, 10) || 0
       };
       saveState();
+      sbSyncSeasonAwards(state.seasonAwards);
       closeModal();
       render();
       showMiniToast('הגדרות האלופה ומלך השערים נשמרו והטבלה עודכנה 🏆');
@@ -2351,6 +2478,7 @@
       };
       state.challenges.unshift(newCh);
       saveState();
+      sbUpsertChallenge(newCh, true);
       closeModal();
       render();
       triggerChallengePush(newCh);
@@ -2416,7 +2544,7 @@
       const c = state.challenges.find(x => x.id === chId);
       if (!c) return;
       c.status = 'resolved'; c.correctOption = winIdx;
-      saveState(); closeModal(); render();
+      saveState(); sbUpsertChallenge(c); closeModal(); render();
       showMiniToast('תוצאת האתגר עודכנה (+1 נק׳ לזוכים) 🏆');
     }
 
@@ -2426,7 +2554,7 @@
       const winners = Array.from(document.querySelectorAll('.free-win-chk:checked')).map(el => el.value);
       c.correctText = (document.getElementById('free-official-ans')?.value || '').trim();
       c.manualWinners = winners; c.status = 'resolved';
-      saveState(); closeModal(); render();
+      saveState(); sbUpsertChallenge(c); closeModal(); render();
       showMiniToast(`עודכנו ${winners.length} זוכים (+1 נק׳) 🏆`);
     }
 
@@ -2465,41 +2593,74 @@
       const m = state.matches.find(x => x.id === matchId);
       if (!m) return;
       if (m.status === 'upcoming') {
-        applyAutoGuessesForMatch(m);
+        applyAutoGuessesForMatch(m, true);
       }
       m.status = newStatus;
-      m.minute = newStatus === 'live' ? "64'" : null;
+      m.minute = newStatus === 'live' ? (m.minute || "45'") : null;
       m.result = { home: Math.max(0, parseInt(document.getElementById('adm-home').value, 10) || 0), away: Math.max(0, parseInt(document.getElementById('adm-away').value, 10) || 0) };
-      saveState(); closeModal(); render();
-      showMiniToast(newStatus === 'live' ? 'LIVE — ניחוש אוטומטי הופעל וניחושי החבר׳ה נחשפו!' : 'תוצאה סופית עודכנה!');
+      saveState();
+      sbSyncMatchOverride(m);
+      closeModal(); render();
+      showMiniToast(newStatus === 'live' ? 'LIVE — ניחוש אוטומטי הופעל וניחושי החבר׳ה נחשפו!' : 'תוצאה סופית עודכנה בלייב!');
     }
 
     function openScoringModal() {
-      const aw = state.seasonAwards || { champPts: 10, scorerPts: 5 };
+      const aw = state.seasonAwards || { champPts: 12, scorerPts: 11 };
       openModal(`
-        <div class="p-5">
-          <div class="flex items-center justify-between mb-4">
-            <h3 class="text-base font-extrabold" style="color:var(--text-main)">שיטת הניקוד · המהמרים מהכרמל</h3>
+        <div class="p-5 overflow-y-auto">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h3 class="text-base font-extrabold" style="color:var(--text-main)">שיטת הניקוד · ליגת העל</h3>
+              <p class="text-[11px] font-semibold" style="color:var(--text-muted)">המהמרים מהכרמל ★★★</p>
+            </div>
             <button onclick="closeModal()" class="text-lg" style="color:var(--text-muted)">✕</button>
           </div>
-          <div class="space-y-2.5 text-xs">
-            <div class="flex items-center justify-between p-3 rounded-xl" style="background:var(--blue-soft);border:1px solid var(--blue-border)">
-              <span class="font-bold" style="color:var(--blue-text)">פגיעה בול (תוצאה מדויקת)</span>
-              <span class="font-black text-sm" style="color:var(--text-main)">+3 נק׳</span>
+
+          <div class="space-y-2 text-xs mb-3">
+            <div class="flex items-center justify-between p-2.5 rounded-xl surface-sub">
+              <span class="font-bold" style="color:var(--text-body)">אתגרים</span>
+              <span class="px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold" style="background:var(--amber-soft);color:var(--amber-text)">פעיל (+1 נק׳)</span>
             </div>
-            <div class="flex items-center justify-between p-3 rounded-xl" style="background:var(--green-soft);border:1px solid var(--green-border)">
-              <span class="font-bold" style="color:var(--green-text)">כיוון (מנצחת או תיקו)</span>
-              <span class="font-black text-sm" style="color:var(--text-main)">+1 נק׳</span>
-            </div>
-            <div class="flex items-center justify-between p-3 rounded-xl" style="background:var(--amber-soft);border:1px solid var(--amber-border)">
-              <span class="font-bold" style="color:var(--amber-text)">אתגר (נכנס לנק׳ אתגרים)</span>
-              <span class="font-black text-sm" style="color:var(--text-main)">+1 נק׳</span>
-            </div>
-            <div class="flex items-center justify-between p-3 rounded-xl surface-sub">
-              <span class="font-bold" style="color:var(--text-body)">אלופה / מלך שערים (סוף עונה)</span>
-              <span class="font-black text-sm" style="color:var(--text-main)">+${aw.champPts} / +${aw.scorerPts} נק׳</span>
+            <div class="flex items-center justify-between p-2.5 rounded-xl surface-sub">
+              <span class="font-bold" style="color:var(--text-body)">שיטת הניקוד · זמן קובע</span>
+              <span class="px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold" style="background:var(--bg-card);border:1px solid var(--border-card);color:var(--text-main)">קבוע · 90 דקות</span>
             </div>
           </div>
+
+          <div class="surface-sub rounded-2xl overflow-hidden text-xs mb-3">
+            <div class="grid grid-cols-[1fr_64px_64px] px-3 py-2 text-[11px] font-extrabold" style="border-bottom:1px solid var(--border-card);color:var(--text-muted)">
+              <span>שלב בעונה</span>
+              <span class="text-center" style="color:var(--green-text)">כיוון</span>
+              <span class="text-center" style="color:#2563EB">בול</span>
+            </div>
+            <div class="grid grid-cols-[1fr_64px_64px] px-3 py-2.5 items-center" style="border-bottom:1px solid var(--border-card)">
+              <span class="font-extrabold" style="color:var(--text-main)">עונה סדירה (1–26)</span>
+              <span class="text-center font-black text-sm tabular-nums" style="color:var(--green-text)">1</span>
+              <span class="text-center font-black text-sm tabular-nums" style="color:#2563EB">3</span>
+            </div>
+            <div class="grid grid-cols-[1fr_64px_64px] px-3 py-2.5 items-center" style="border-bottom:1px solid var(--border-card)">
+              <span class="font-extrabold" style="color:var(--text-main)">פלייאוף תחתון</span>
+              <span class="text-center font-black text-sm tabular-nums" style="color:var(--green-text)">2</span>
+              <span class="text-center font-black text-sm tabular-nums" style="color:#2563EB">5</span>
+            </div>
+            <div class="grid grid-cols-[1fr_64px_64px] px-3 py-2.5 items-center">
+              <span class="font-extrabold" style="color:var(--text-main)">פלייאוף עליון</span>
+              <span class="text-center font-black text-sm tabular-nums" style="color:var(--green-text)">2</span>
+              <span class="text-center font-black text-sm tabular-nums" style="color:#2563EB">5</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-3 rounded-xl surface-sub flex items-center justify-between">
+              <span class="font-bold" style="color:var(--text-body)">🏆 אלופה</span>
+              <span class="font-black text-base tabular-nums" style="color:var(--text-main)">+${aw.champPts}</span>
+            </div>
+            <div class="p-3 rounded-xl surface-sub flex items-center justify-between">
+              <span class="font-bold" style="color:var(--text-body)">⚽ מלך שערים</span>
+              <span class="font-black text-base tabular-nums" style="color:var(--text-main)">+${aw.scorerPts}</span>
+            </div>
+          </div>
+
           <button onclick="closeModal()" class="w-full mt-4 py-3 rounded-xl bg-[#16A34A] text-white text-xs font-extrabold">הבנתי</button>
         </div>
       `);
@@ -2507,7 +2668,7 @@
 
     function openUserModal() {
       const list = state.users.map(u => {
-        const roleTag = u.id === state.adminId
+        const roleTag = isMainAdmin(u.id)
           ? '<span class="text-[10px] px-1.5 py-0.5 rounded font-bold" style="background:var(--green-soft);color:var(--green-text)">מנהל</span>'
           : (canManageChallenges(u.id) ? '<span class="text-[10px] px-1.5 py-0.5 rounded font-bold" style="background:var(--amber-soft);color:var(--amber-text)">מורשה אתגרים</span>' : '');
         const active = u.id === state.currentUser;
@@ -2549,7 +2710,441 @@
       showMiniToast(`מחובר בתור ${getCurrentUserObj().name}`);
     }
 
-    render();
+
+    // =========================================================================
+    // 10. SUPABASE LIVE REALTIME SYNC + PERSONAL TOKEN AUTH + FIRST-LOGIN ALERTS
+    // =========================================================================
+    function detectDeviceLabel() {
+      const ua = navigator.userAgent || '';
+      if (/iPhone|iPad|iPod/i.test(ua)) return 'אייפון';
+      if (/Android/i.test(ua)) return 'אנדרואיד';
+      return 'מחשב';
+    }
+
+    function showAccessGate() {
+      const sp = document.getElementById('splash-screen');
+      if (sp) sp.style.display = 'none';
+      document.body.innerHTML = `
+        <div class="min-h-screen flex items-center justify-center p-5" style="background:var(--bg-shell);color:var(--text-main)">
+          <div class="w-full max-w-[360px] rounded-3xl p-6 text-center space-y-4" style="background:var(--bg-card);border:1px solid var(--border-card);box-shadow:var(--card-shadow)">
+            <div class="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center text-3xl" style="background:var(--green-soft);border:1px solid var(--green-border)">🔒</div>
+            <h1 class="text-xl font-black">המהמרים מהכרמל ★★★</h1>
+            <p class="text-sm leading-relaxed" style="color:var(--text-muted)">
+              הליגה פרטית לחברים בלבד.<br/>
+              כדי להיכנס ולנחש, פתח את <strong>הקישור האישי</strong> שקיבלת מקובי או משי בוואטסאפ.
+            </p>
+            <div class="text-xs px-3 py-2.5 rounded-xl" style="background:var(--bg-sub);color:var(--text-muted)">
+              💡 ברגע שתיכנס פעם אחת דרך הקישור האישי שלך, המכשיר יזכור אותך אוטומטית (גם בנייד וגם במחשב).
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function resolvePersonalIdentity() {
+      if (!window.IS_LIVE_DEPLOY) return true;
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlToken = (params.get('k') || '').trim().toLowerCase();
+        const savedToken = (localStorage.getItem(PERSONAL_TOKEN_STORAGE) || '').trim().toLowerCase();
+        const token = PERSONAL_TOKENS[urlToken] ? urlToken : (PERSONAL_TOKENS[savedToken] ? savedToken : '');
+        if (!token) {
+          showAccessGate();
+          return false;
+        }
+        const uid = PERSONAL_TOKENS[token];
+        state.currentUser = uid;
+        localStorage.setItem(PERSONAL_TOKEN_STORAGE, token);
+        saveState();
+        return true;
+      } catch (e) {
+        return true;
+      }
+    }
+
+    async function sbSyncPrediction(matchId, userId, home, away, isAuto = false) {
+      if (!sbClient) return;
+      try {
+        await sbClient.from('match_predictions').upsert({
+          match_id: matchId,
+          user_id: userId,
+          home_score: home,
+          away_score: away,
+          is_auto: Boolean(isAuto),
+          updated_at: new Date().toISOString()
+        });
+      } catch (e) { console.warn('sbSyncPrediction err', e); }
+    }
+
+    async function sbDeletePrediction(matchId, userId) {
+      if (!sbClient) return;
+      try {
+        await sbClient.from('match_predictions').delete().eq('match_id', matchId).eq('user_id', userId);
+      } catch (e) { console.warn('sbDeletePrediction err', e); }
+    }
+
+    async function sbSyncAutoGuess(userId, cfg) {
+      if (!sbClient) return;
+      try {
+        await sbClient.from('league_players').update({ auto_guess: cfg }).eq('id', userId);
+      } catch (e) { console.warn('sbSyncAutoGuess err', e); }
+    }
+
+    async function sbSyncNotifPrefs() {
+      if (!sbClient) return;
+      try {
+        await sbClient.from('league_players').update({ notif_prefs: state.notifPrefs }).eq('id', state.currentUser);
+      } catch (e) { console.warn('sbSyncNotifPrefs err', e); }
+    }
+
+    async function sbSyncCreatorPermission(userId, allowed) {
+      if (!sbClient) return;
+      try {
+        await sbClient.from('league_players').update({ can_create_challenges: allowed }).eq('id', userId);
+      } catch (e) { console.warn('sbSyncCreatorPermission err', e); }
+    }
+
+    async function sbSyncSeasonAwards(aw) {
+      if (!sbClient) return;
+      try {
+        await sbClient.from('league_settings').upsert({
+          key: 'season_awards',
+          value: aw,
+          updated_at: new Date().toISOString()
+        });
+      } catch (e) { console.warn('sbSyncSeasonAwards err', e); }
+    }
+
+    async function sbSyncMatchOverride(m) {
+      if (!sbClient) return;
+      try {
+        await sbClient.from('match_overrides').upsert({
+          match_id: m.id,
+          status: m.status,
+          home_score: m.result ? m.result.home : null,
+          away_score: m.result ? m.result.away : null,
+          minute: m.minute || null,
+          kickoff_iso: m.kickoffISO || null,
+          date_label: m.dateLabel || null,
+          updated_at: new Date().toISOString()
+        });
+      } catch (e) { console.warn('sbSyncMatchOverride err', e); }
+    }
+
+    async function sbUpsertChallenge(c, isNew = false) {
+      if (!sbClient) return;
+      try {
+        const meta = {
+          type: c.type || 'choice',
+          tag: c.tag || '',
+          opts: c.options || [],
+          correctText: c.correctText || '',
+          manualWinners: c.manualWinners || [],
+          freeVotes: c.type === 'free' ? (c.votes || {}) : {}
+        };
+        await sbClient.from('challenges').upsert({
+          id: c.id,
+          title: c.question,
+          options: meta,
+          match_id: c.matchId || null,
+          status: c.status,
+          winner_index: c.correctOption,
+          created_by: c.createdBy || getCurrentUserObj().name
+        });
+        if (isNew) {
+          await sbClient.from('admin_events').insert({
+            event_type: 'new_challenge',
+            user_id: state.currentUser,
+            message: `⚡ אתגר חדש מ-${getCurrentUserObj().name}: ${c.question}`
+          });
+        }
+      } catch (e) { console.warn('sbUpsertChallenge err', e); }
+    }
+
+    async function sbSyncChallengeChoiceBet(chId, userId, optIdx) {
+      if (!sbClient) return;
+      try {
+        await sbClient.from('challenge_bets').upsert({
+          challenge_id: chId,
+          user_id: userId,
+          option_index: optIdx,
+          updated_at: new Date().toISOString()
+        });
+      } catch (e) { console.warn('sbSyncChallengeChoiceBet err', e); }
+    }
+
+    async function sbSyncChallengeFreeVote(chId, userId, val) {
+      if (!sbClient) return;
+      try {
+        const { data } = await sbClient.from('challenges').select('options').eq('id', chId).single();
+        const opts = (data && data.options) ? data.options : {};
+        const freeVotes = { ...(opts.freeVotes || {}), [userId]: val };
+        await sbClient.from('challenges').update({ options: { ...opts, freeVotes } }).eq('id', chId);
+      } catch (e) { console.warn('sbSyncChallengeFreeVote err', e); }
+    }
+
+    async function recordPlayerPresence(uid) {
+      if (!sbClient || presenceRecorded) return;
+      presenceRecorded = true;
+      const nowISO = new Date().toISOString();
+      const device = detectDeviceLabel();
+      try {
+        // Atomic first-login check: only matches if first_seen_at IS NULL!
+        const { data: firstRows } = await sbClient
+          .from('league_players')
+          .update({ first_seen_at: nowISO, last_seen_at: nowISO, device_info: device })
+          .eq('id', uid)
+          .is('first_seen_at', null)
+          .select('id, name');
+
+        if (Array.isArray(firstRows) && firstRows.length > 0) {
+          const pname = firstRows[0].name || getCurrentUserObj().name;
+          await sbClient.from('admin_events').insert({
+            event_type: 'first_login',
+            user_id: uid,
+            message: `🟢 ${pname} נכנס/ה לראשונה לאפליקציה (${device})`
+          });
+        } else {
+          await sbClient
+            .from('league_players')
+            .update({ last_seen_at: nowISO, device_info: device })
+            .eq('id', uid);
+        }
+      } catch (e) { console.warn('recordPlayerPresence err', e); }
+    }
+
+    function applyAdminEventsToNotifications(events, triggerLiveToast = false) {
+      if (!isMainAdmin() || !Array.isArray(events)) return;
+      state.adminEvents = events;
+      events.forEach(ev => {
+        if (ev.event_type !== 'first_login') return;
+        const evKey = 'ev_' + ev.id;
+        const alreadyInList = state.notifications.some(n => n.id === evKey);
+        if (!alreadyInList) {
+          const isNewRealtime = triggerLiveToast && !seenAdminEventIds.has(ev.id) && ev.user_id !== state.currentUser;
+          state.notifications.unshift({
+            id: evKey,
+            type: 'login',
+            title: 'חבר חדש התחבר לאפליקציה 🟢',
+            body: ev.message,
+            time: formatHebDateTime(ev.created_at) || 'עכשיו',
+            read: ev.user_id === state.currentUser,
+            targetView: 'home'
+          });
+          if (isNewRealtime) {
+            playChime();
+            showPushBanner('כניסה ראשונה לאפליקציה 🟢', ev.message, 'home', null, 'צפה');
+          }
+        }
+        seenAdminEventIds.add(ev.id);
+      });
+      if (state.notifications.length > 40) state.notifications = state.notifications.slice(0, 40);
+    }
+
+    async function hydrateFromSupabase(isRealtimeUpdate = false) {
+      if (!sbClient || liveSyncInFlight) return;
+      liveSyncInFlight = true;
+      try {
+        const queries = [
+          sbClient.from('league_players').select('*'),
+          sbClient.from('match_predictions').select('*'),
+          sbClient.from('match_overrides').select('*'),
+          sbClient.from('challenges').select('*').order('created_at', { ascending: false }),
+          sbClient.from('challenge_bets').select('*'),
+          sbClient.from('league_settings').select('*')
+        ];
+        if (isMainAdmin()) {
+          queries.push(sbClient.from('admin_events').select('*').order('created_at', { ascending: false }).limit(30));
+        }
+
+        const results = await Promise.all(queries);
+        const [playersRes, predsRes, ovRes, chRes, betsRes, settingsRes, eventsRes] = results;
+
+        if (playersRes && Array.isArray(playersRes.data) && playersRes.data.length) {
+          const admins = [];
+          const creators = [];
+          const presMap = {};
+          playersRes.data.forEach(p => {
+            if (p.is_admin) admins.push(p.id);
+            if (p.is_admin || p.can_create_challenges) creators.push(p.id);
+            presMap[p.id] = {
+              first_seen_at: p.first_seen_at,
+              last_seen_at: p.last_seen_at,
+              device_info: p.device_info
+            };
+            if (p.auto_guess && typeof p.auto_guess === 'object') {
+              state.autoGuessByUser[p.id] = { ...DEFAULT_AUTO_GUESS, ...p.auto_guess };
+            }
+            if (p.id === state.currentUser && p.notif_prefs && typeof p.notif_prefs === 'object' && Object.keys(p.notif_prefs).length) {
+              state.notifPrefs = { ...DEFAULT_NOTIF_PREFS, ...p.notif_prefs };
+            }
+          });
+          if (admins.length) state.adminIds = admins;
+          state.challengeCreators = creators;
+          state.playerPresence = presMap;
+        }
+
+        // Rebuild match predictions & overrides cleanly from DB
+        const predByMatch = {};
+        if (predsRes && Array.isArray(predsRes.data)) {
+          predsRes.data.forEach(r => {
+            if (!predByMatch[r.match_id]) predByMatch[r.match_id] = {};
+            predByMatch[r.match_id][r.user_id] = {
+              home: Number(r.home_score),
+              away: Number(r.away_score),
+              auto: Boolean(r.is_auto)
+            };
+          });
+        }
+        const ovByMatch = {};
+        if (ovRes && Array.isArray(ovRes.data)) {
+          ovRes.data.forEach(o => { ovByMatch[o.match_id] = o; });
+        }
+        state.matches.forEach(m => {
+          m.predictions = predByMatch[m.id] || {};
+          const o = ovByMatch[m.id];
+          if (o) {
+            m.status = o.status || 'upcoming';
+            m.minute = o.minute || null;
+            if (o.home_score !== null && o.away_score !== null) {
+              m.result = { home: Number(o.home_score), away: Number(o.away_score) };
+            }
+            if (o.kickoff_iso) { m.kickoffISO = o.kickoff_iso; m.tbdTime = false; }
+            if (o.date_label) m.dateLabel = o.date_label;
+          }
+        });
+
+        // Rebuild challenges + bets
+        const betsByCh = {};
+        if (betsRes && Array.isArray(betsRes.data)) {
+          betsRes.data.forEach(b => {
+            if (!betsByCh[b.challenge_id]) betsByCh[b.challenge_id] = {};
+            betsByCh[b.challenge_id][b.user_id] = Number(b.option_index);
+          });
+        }
+        if (chRes && Array.isArray(chRes.data)) {
+          const prevIds = new Set(state.challenges.map(x => x.id));
+          state.challenges = chRes.data.map(row => {
+            const meta = (row.options && !Array.isArray(row.options)) ? row.options : { type: 'choice', opts: Array.isArray(row.options) ? row.options : [] };
+            const cType = meta.type || 'choice';
+            const votes = cType === 'free' ? (meta.freeVotes || {}) : (betsByCh[row.id] || {});
+            return {
+              id: row.id,
+              tag: meta.tag || '',
+              question: row.title,
+              type: cType,
+              points: 1,
+              status: row.status || 'open',
+              createdBy: row.created_by || '',
+              options: meta.opts || [],
+              votes,
+              correctOption: row.winner_index !== null && row.winner_index !== undefined ? Number(row.winner_index) : null,
+              correctText: meta.correctText || '',
+              manualWinners: Array.isArray(meta.manualWinners) ? meta.manualWinners : [],
+              matchId: row.match_id || null
+            };
+          });
+          if (isRealtimeUpdate) {
+            const newlyAdded = state.challenges.find(c => !prevIds.has(c.id) && c.status === 'open');
+            if (newlyAdded && newlyAdded.createdBy !== getCurrentUserObj().name) {
+              triggerChallengePush(newlyAdded);
+            }
+          }
+        }
+
+        if (settingsRes && Array.isArray(settingsRes.data)) {
+          const awRow = settingsRes.data.find(s => s.key === 'season_awards');
+          if (awRow && awRow.value) {
+            state.seasonAwards = { champ: null, champPts: 12, scorer: '', scorerPts: 11, ...awRow.value };
+          }
+        }
+
+        if (eventsRes && Array.isArray(eventsRes.data)) {
+          applyAdminEventsToNotifications(eventsRes.data, isRealtimeUpdate);
+        }
+
+        sbConnected = true;
+        saveState();
+        render();
+      } catch (e) {
+        console.warn('hydrateFromSupabase err', e);
+      } finally {
+        liveSyncInFlight = false;
+      }
+    }
+
+    function checkKickoffAutoGuesses() {
+      const now = getNowMs();
+      state.matches.forEach(m => {
+        if (m.status === 'upcoming' && !m.tbdTime && m.kickoffISO) {
+          const ko = new Date(m.kickoffISO).getTime();
+          if (now >= ko && !m.predictions[state.currentUser]) {
+            const cfg = getUserAutoGuess(state.currentUser);
+            let pred = null;
+            if (cfg.mode === 'random') {
+              const lo = Math.min(cfg.min, cfg.max);
+              const hi = Math.max(cfg.min, cfg.max);
+              pred = {
+                home: seededInt(`${m.id}_${state.currentUser}_H`, lo, hi),
+                away: seededInt(`${m.id}_${state.currentUser}_A`, lo, hi),
+                auto: true
+              };
+            } else if (cfg.mode === 'fixed') {
+              pred = { home: cfg.fixedHome, away: cfg.fixedAway, auto: true };
+            }
+            if (pred) {
+              m.predictions[state.currentUser] = pred;
+              saveState();
+              sbSyncPrediction(m.id, state.currentUser, pred.home, pred.away, true);
+              render();
+            }
+          }
+        }
+      });
+    }
+
+    function initSupabaseLive() {
+      if (!window.IS_LIVE_DEPLOY || !window.supabase || typeof window.supabase.createClient !== 'function') return;
+      try {
+        sbClient = window.supabase.createClient(SB_URL, SB_KEY, {
+          realtime: { params: { eventsPerSecond: 10 } }
+        });
+        hydrateFromSupabase(false).then(() => {
+          recordPlayerPresence(state.currentUser).then(() => hydrateFromSupabase(false));
+          checkKickoffAutoGuesses();
+        });
+
+        // Realtime WebSocket subscription across all 7 tables
+        const ch = sbClient.channel('carmel-gamblers-live');
+        ['league_players', 'match_predictions', 'match_overrides', 'challenges', 'challenge_bets', 'league_settings', 'admin_events'].forEach(tbl => {
+          ch.on('postgres_changes', { event: '*', schema: 'public', table: tbl }, () => {
+            hydrateFromSupabase(true);
+          });
+        });
+        ch.subscribe();
+
+        // Refresh on phone wake / tab focus + periodic safety poll
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            hydrateFromSupabase(true);
+            checkKickoffAutoGuesses();
+          }
+        });
+        setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            hydrateFromSupabase(true);
+            checkKickoffAutoGuesses();
+          }
+        }, 45000);
+      } catch (e) {
+        console.warn('initSupabaseLive err', e);
+      }
+    }
+
+    if (resolvePersonalIdentity()) {
+      render();
+      initSupabaseLive();
+    }
   </script>
 </body>
 </html>
