@@ -910,7 +910,7 @@
       applyTheme();
       updateHeaderChrome();
 
-      const activeBottomTab = ['challenges', 'notifications', 'profile'].includes(state.activeView)
+      const activeBottomTab = ['challenges', 'notifications', 'profile', 'kobi_peek'].includes(state.activeView)
         ? (state.activeView === 'challenges' ? 'home' : state.previousView)
         : state.activeView;
 
@@ -941,6 +941,7 @@
       }
       else if (state.activeView === 'table') container.innerHTML = renderTableTab();
       else if (state.activeView === 'league') container.innerHTML = renderLeagueTab();
+      else if (state.activeView === 'kobi_peek') container.innerHTML = renderKobiPeekView();
     }
 
     // ---------------- FULL PAGE: פרופיל שחקן (MATCHING TIKO PROFILE SCREENSHOT!) ----------------
@@ -2367,6 +2368,91 @@
       } catch (e) { return ''; }
     }
 
+
+    function openKobiPeek() {
+      if (state.currentUser !== 'kobi') return;
+      closeModal();
+      if (!['notifications', 'profile', 'kobi_peek'].includes(state.activeView)) {
+        state.previousView = state.activeView;
+      }
+      state.activeView = 'kobi_peek';
+      saveState();
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      hydrateFromSupabase(false);
+    }
+
+    function setKobiPeekRound(r) {
+      if (state.currentUser !== 'kobi') return;
+      state.friendsRoundFilter = r;
+      saveState();
+      render();
+    }
+
+    function renderKobiPeekView() {
+      if (state.currentUser !== 'kobi') return renderHomeTab();
+      const rounds = [...new Set(state.matches.map(m => m.round))].sort((a, b) => a - b);
+      const curRound = state.friendsRoundFilter || 15;
+      const rMatches = state.matches.filter(m => m.round === curRound);
+
+      const roundChips = rounds.map(r => `
+        <button onclick="setKobiPeekRound(${r})" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition" style="${curRound === r ? 'background:#16A34A;color:#FFFFFF' : 'background:var(--bg-card);border:1px solid var(--border-card);color:var(--text-muted)'}">
+          מחזור ${r}
+        </button>
+      `).join('');
+
+      const cardsHtml = rMatches.map(m => {
+        const preds = m.predictions || {};
+        const count = Object.keys(preds).length;
+        const rows = state.users.map(u => {
+          const p = preds[u.id];
+          const pill = p
+            ? `<span class="inline-flex items-center justify-center min-w-[54px] px-2 py-0.5 rounded-md text-xs font-black tabular-nums" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)" dir="ltr">${p.away} : ${p.home}${p.auto ? ' 🎲' : ''}</span>`
+            : `<span class="text-[11px] font-bold" style="color:var(--text-faint)">טרם ניחש</span>`;
+          return `
+            <div class="flex items-center justify-between gap-2 px-3 py-1.5 last:border-b-0" style="border-bottom:1px solid var(--border-card)">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black text-white shrink-0" style="background:${u.color}">${u.initials}</div>
+                <span class="text-xs font-extrabold truncate" style="color:var(--text-main)">${u.name}</span>
+              </div>
+              <div>${pill}</div>
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <section class="surface-card rounded-2xl overflow-hidden">
+            <div class="px-3 py-2.5 flex items-center justify-between gap-2" style="background:var(--bg-card-head);border-bottom:1px solid var(--border-card)">
+              <div class="flex items-center gap-1.5 min-w-0">
+                ${teamCrest(m.home, 22)}
+                <span class="text-xs font-extrabold truncate" style="color:var(--text-main)">${TEAMS[m.home].short} - ${TEAMS[m.away].short}</span>
+                ${teamCrest(m.away, 22)}
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="text-[10px] font-bold" style="color:var(--text-muted)">${m.dateLabel.split('·')[0].trim()}</span>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold tabular-nums" style="background:var(--green-soft);color:var(--green-text)">${count}/7</span>
+              </div>
+            </div>
+            <div>${rows}</div>
+          </section>
+        `;
+      }).join('');
+
+      return `
+        <div class="flex items-center justify-between gap-2">
+          <button onclick="setTab('${state.previousView || 'home'}')" class="surface-btn inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold transition">
+            <span>→</span><span>חזרה</span>
+          </button>
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-black" style="color:var(--text-main)">👁️ כל הניחושים (קובי בלבד)</span>
+            <button onclick="hydrateFromSupabase(false)" class="surface-btn px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold">רענן ↻</button>
+          </div>
+        </div>
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar -mx-3.5 px-3.5">${roundChips}</div>
+        <div class="space-y-3">${cardsHtml}</div>
+      `;
+    }
+
     // --- ADMIN PANEL (LOGINS TRACKER + PERMISSIONS + MANUAL SEASON AWARDS) ---
     function openAdminPanelModal(tab = 'logins') {
       if (!isMainAdmin()) return;
@@ -2488,12 +2574,20 @@
         `;
       }
 
+      const kobiOnlyBtn = state.currentUser === 'kobi' ? `
+        <button onclick="openKobiPeek()" class="w-full mb-3 py-2.5 px-3.5 rounded-xl text-xs font-extrabold flex items-center justify-between transition" style="background:var(--blue-soft);border:1px solid var(--blue-border);color:var(--blue-text)">
+          <span class="flex items-center gap-1.5"><span>👁️</span><span>עמוד צפייה בכל הניחושים (קובי בלבד)</span></span>
+          <span>←</span>
+        </button>
+      ` : '';
+
       openModal(`
         <div class="p-5 overflow-y-auto">
           <div class="flex items-center justify-between mb-3">
             <h3 class="text-base font-extrabold" style="color:var(--text-main)">🛡️ פאנל מנהל</h3>
             <button onclick="closeModal()" class="text-lg" style="color:var(--text-muted)">✕</button>
           </div>
+          ${kobiOnlyBtn}
           ${tabsHtml}
           ${contentHtml}
         </div>
