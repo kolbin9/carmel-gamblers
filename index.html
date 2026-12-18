@@ -1421,8 +1421,8 @@
                         </svg>
                       </button>
                     ` : ''}
-                    <button onclick="confirmPrediction('${m.id}')" class="h-9 px-4 rounded-xl text-xs font-extrabold transition" style="${hasSaved && !isDirty ? 'background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)' : 'background:#16A34A;color:#FFFFFF'}">
-                      ${hasSaved && !isDirty ? 'ניחוש נשמר ✓' : (isDirty ? 'עדכן ניחוש' : 'שמור ניחוש')}
+                    <button onclick="confirmPrediction('${m.id}')" class="h-9 px-3.5 rounded-xl text-xs font-extrabold transition" style="${hasSaved ? 'background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)' : 'background:#16A34A;color:#FFFFFF'}">
+                      ${hasSaved ? 'נשמר אוטומטית ✓' : 'שמור 0:0'}
                     </button>
                   </div>
                 </div>
@@ -1452,21 +1452,46 @@
 
     function setHomeRoundFilter(val) { state.homeRoundFilter = val; saveState(); render(); }
 
+    const autoSaveTimers = {};
+    const pendingAutoSaves = {};
+
+    function flushPendingAutoSaves() {
+      Object.entries(pendingAutoSaves).forEach(([matchId, val]) => {
+        clearTimeout(autoSaveTimers[matchId]);
+        delete autoSaveTimers[matchId];
+        delete pendingAutoSaves[matchId];
+        sbSyncPrediction(matchId, state.currentUser, val.home, val.away, false);
+      });
+    }
+
     function adjustScore(matchId, side, delta) {
       const m = state.matches.find(x => x.id === matchId);
       if (!m || isMatchLocked(m)) { showMiniToast('המשחק כבר ננעל לניחושים 🔒'); return; }
-      const cur = state.draftScores[matchId] || m.predictions[state.currentUser] || { home: 0, away: 0 };
-      state.draftScores[matchId] = { ...cur, [side]: Math.max(0, Math.min(9, cur[side] + delta)) };
+      const cur = m.predictions[state.currentUser] || state.draftScores[matchId] || { home: 0, away: 0 };
+      const next = { home: cur.home, away: cur.away, auto: false };
+      next[side] = Math.max(0, Math.min(9, next[side] + delta));
+      m.predictions[state.currentUser] = next;
+      delete state.draftScores[matchId];
+      pendingAutoSaves[matchId] = next;
       saveState();
       render();
+      clearTimeout(autoSaveTimers[matchId]);
+      autoSaveTimers[matchId] = setTimeout(() => {
+        const latest = pendingAutoSaves[matchId] || next;
+        delete pendingAutoSaves[matchId];
+        delete autoSaveTimers[matchId];
+        sbSyncPrediction(matchId, state.currentUser, latest.home, latest.away, false);
+      }, 220);
     }
 
     function confirmPrediction(matchId) {
       const m = state.matches.find(x => x.id === matchId);
       if (!m || isMatchLocked(m)) { showMiniToast('המשחק כבר ננעל לניחושים 🔒'); return; }
-      const cur = state.draftScores[matchId] || m.predictions[state.currentUser] || { home: 0, away: 0 };
+      const cur = m.predictions[state.currentUser] || state.draftScores[matchId] || { home: 0, away: 0 };
       m.predictions[state.currentUser] = { home: cur.home, away: cur.away, auto: false };
       delete state.draftScores[matchId];
+      clearTimeout(autoSaveTimers[matchId]);
+      delete pendingAutoSaves[matchId];
       saveState();
       render();
       sbSyncPrediction(matchId, state.currentUser, cur.home, cur.away, false);
@@ -3274,6 +3299,7 @@
         }
         state.matches.forEach(m => {
           m.predictions = predByMatch[m.id] || {};
+          if (pendingAutoSaves[m.id]) m.predictions[state.currentUser] = pendingAutoSaves[m.id];
           const o = ovByMatch[m.id];
           if (o) {
             m.status = o.status || 'upcoming';
@@ -3572,7 +3598,9 @@
         ch.subscribe();
 
         // Refresh on phone wake / tab focus + periodic safety poll
+        window.addEventListener('pagehide', flushPendingAutoSaves);
         document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden') flushPendingAutoSaves();
           if (document.visibilityState === 'visible') {
             hydrateFromSupabase(true);
             checkKickoffAutoGuesses();
