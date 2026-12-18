@@ -2350,11 +2350,14 @@
               : 'background:#DC2626;color:#FFFFFF;');
           const deltaTxt = lv.deltaPts > 0 ? `+${lv.deltaPts}` : '0';
           livePillHtml = `
-            <button onclick="selectFriendMatch('${lv.matchId}'); setTab('friends')" class="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums shadow-sm" style="${pillColors}">
-              <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
-              <span dir="ltr">${lv.myGoals}-${lv.oppGoals}</span>
-              <span class="opacity-90 text-[9px]">(${deltaTxt})</span>
-            </button>
+            <div class="mt-0.5 flex items-center gap-1">
+              <button onclick="selectFriendMatch('${lv.matchId}'); setTab('friends')" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums shadow-sm leading-none" style="${pillColors}">
+                <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+                <span dir="ltr">${lv.myGoals}-${lv.oppGoals}</span>
+                <span class="opacity-95 text-[9px]">${deltaTxt}</span>
+              </button>
+              <span class="text-[9px] font-bold truncate" style="color:var(--text-muted)">${lv.minute} · נגד ${lv.opp}</span>
+            </div>
           `;
         }
 
@@ -2365,15 +2368,17 @@
         const gdColor = r.gdNum > 0 ? 'var(--green-text)' : (r.gdNum < 0 ? 'var(--red-text)' : 'var(--text-muted)');
 
         return `
-          <div class="grid grid-cols-[28px_1fr_26px_42px_32px_34px] items-center gap-1.5 px-3 py-2.5 last:border-b-0" style="${rowStyle}">
+          <div class="grid grid-cols-[28px_1fr_26px_42px_32px_34px] items-center gap-1.5 px-3 py-2 last:border-b-0" style="${rowStyle}">
             <div class="text-center">
               <div class="text-xs font-black tabular-nums leading-none" style="color:${posColor}">${r.pos}</div>
               ${posArrow}
             </div>
-            <div class="flex items-center gap-1.5 min-w-0">
-              ${teamCrest(r.team, 22)}
-              <span class="text-xs font-bold truncate" style="color:var(--text-main)">${TEAMS[r.team].name}</span>
-              ${livePillHtml}
+            <div class="flex items-center gap-2 min-w-0">
+              ${teamCrest(r.team, 24)}
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-bold truncate" style="color:var(--text-main)">${TEAMS[r.team].name}</div>
+                ${livePillHtml}
+              </div>
             </div>
             <span class="text-xs text-center tabular-nums font-semibold" style="color:${lv ? 'var(--text-main)' : 'var(--text-muted)'}">${r.p}</span>
             <span class="text-xs text-center tabular-nums" style="color:var(--text-muted)" dir="ltr">${r.ga}:${r.gf}</span>
