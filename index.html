@@ -617,24 +617,30 @@
       const admins = Array.isArray(state.adminIds) ? state.adminIds : DEFAULT_ADMIN_IDS;
       return admins.includes(uid);
     }
+    function hasUnlimitedChallengeAccess(uid = state.currentUser) {
+      if (isMainAdmin(uid)) return true;
+      const raw = (state.challengeGrants && Array.isArray(state.challengeGrants[uid])) ? state.challengeGrants[uid] : [];
+      return raw.includes('*');
+    }
     function getGrantedMatchIds(uid = state.currentUser) {
       const raw = (state.challengeGrants && Array.isArray(state.challengeGrants[uid])) ? state.challengeGrants[uid] : [];
       return raw.filter(mid => {
+        if (mid === '*') return false;
         const m = state.matches.find(x => x.id === mid);
         return m && m.status !== 'finished';
       });
     }
     function canCreateChallengeForMatch(matchId, uid = state.currentUser) {
-      if (isMainAdmin(uid)) return true;
+      if (hasUnlimitedChallengeAccess(uid)) return true;
       if (!matchId) return false;
       return getGrantedMatchIds(uid).includes(matchId);
     }
     function canManageChallenges(uid = state.currentUser) {
-      if (isMainAdmin(uid)) return true;
+      if (hasUnlimitedChallengeAccess(uid)) return true;
       return getGrantedMatchIds(uid).length > 0;
     }
     function canGradeChallenge(ch, uid = state.currentUser) {
-      if (isMainAdmin(uid)) return true;
+      if (hasUnlimitedChallengeAccess(uid)) return true;
       if (!ch) return false;
       const u = state.users.find(x => x.id === uid);
       const grantedAll = (state.challengeGrants && Array.isArray(state.challengeGrants[uid])) ? state.challengeGrants[uid] : [];
@@ -2688,15 +2694,23 @@
         `;
       } else if (tab === 'perms') {
         contentHtml = `
-          <p class="text-xs mb-3" style="color:var(--text-muted)">בחר חבר כדי להגדיר <strong>בדיוק על אילו משחקים</strong> מותר לו ליצור אתגר (הרשאה מוגבלת למשחקים שנבחרו בלבד):</p>
+          <p class="text-xs mb-3" style="color:var(--text-muted)">אפשר לתת לכל חבר <strong>גישה חופשית לאתגרים</strong> או לבחור <strong>משחקים ספציפיים</strong> בלבד:</p>
           <div class="space-y-2">
             ${state.users.map(u => {
               const isAdmin = isMainAdmin(u.id);
+              const isUnlimited = !isAdmin && hasUnlimitedChallengeAccess(u.id);
               const grantedIds = getGrantedMatchIds(u.id);
               const grantedSummary = grantedIds.slice(0, 2).map(mid => {
                 const gm = state.matches.find(x => x.id === mid);
                 return gm ? `${TEAMS[gm.home].short}–${TEAMS[gm.away].short}` : '';
               }).filter(Boolean).join(', ') + (grantedIds.length > 2 ? ` (+${grantedIds.length - 2})` : '');
+
+              const statusText = isAdmin
+                ? '👑 מנהל ראשי · כל המשחקים'
+                : (isUnlimited
+                  ? '⚡ גישה חופשית לכל האתגרים'
+                  : (grantedIds.length ? `⚡ מורשה ל-${grantedIds.length} משחקים` : 'משתמש רגיל (ללא הרשאה)'));
+              const statusColor = isAdmin || isUnlimited ? 'var(--green-text)' : (grantedIds.length ? 'var(--amber-text)' : 'var(--text-muted)');
 
               return `
                 <div class="p-3 rounded-xl surface-sub space-y-2">
@@ -2705,21 +2719,26 @@
                       <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0" style="background:${u.color}">${u.initials}</div>
                       <div class="min-w-0">
                         <div class="text-xs font-extrabold truncate" style="color:var(--text-main)">${u.name}</div>
-                        <div class="text-[11px] font-semibold truncate" style="color:${isAdmin ? 'var(--green-text)' : (grantedIds.length ? 'var(--amber-text)' : 'var(--text-muted)')}">
-                          ${isAdmin ? '👑 מנהל ראשי · כל המשחקים' : (grantedIds.length ? `⚡ מורשה ל-${grantedIds.length} משחקים` : 'משתמש רגיל (ללא הרשאה)')}
-                        </div>
+                        <div class="text-[11px] font-semibold truncate" style="color:${statusColor}">${statusText}</div>
                       </div>
                     </div>
-                    ${isAdmin ? `<span class="text-xs font-bold px-2 shrink-0" style="color:var(--green-text)">קבוע</span>` : `
-                      <div class="flex items-center gap-1.5 shrink-0">
-                        ${grantedIds.length ? `<button onclick="revokeUserChallengeGrants('${u.id}')" class="px-2 py-1.5 rounded-lg text-[10px] font-extrabold" style="background:var(--red-soft);color:var(--red-text)">בטל</button>` : ''}
-                        <button onclick="openUserChallengeGrantsModal('${u.id}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition" style="background:${grantedIds.length ? 'var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)' : 'var(--bg-card);border:1px solid var(--border-sub);color:var(--text-main)'}">
-                          ${grantedIds.length ? 'ערוך משחקים' : 'בחר משחקים ⚡'}
-                        </button>
-                      </div>
-                    `}
+                    ${isAdmin ? `<span class="text-xs font-bold px-2 shrink-0" style="color:var(--green-text)">קבוע</span>` : (
+                      (isUnlimited || grantedIds.length) ? `<button onclick="revokeUserChallengeGrants('${u.id}')" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold shrink-0" style="background:var(--red-soft);color:var(--red-text)">בטל הרשאה</button>` : ''
+                    )}
                   </div>
-                  ${!isAdmin && grantedSummary ? `<div class="text-[10px] font-bold px-2 py-1 rounded-lg" style="background:var(--bg-card);color:var(--text-muted)">משחקים מותרים: ${grantedSummary}</div>` : ''}
+
+                  ${!isAdmin ? `
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <button onclick="toggleUnlimitedChallengeGrant('${u.id}')" class="py-1.5 px-2 rounded-lg text-[11px] font-extrabold transition" style="${isUnlimited ? 'background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)' : 'background:var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)'}">
+                        ${isUnlimited ? '✓ גישה חופשית פעילה' : 'תן גישה חופשית לאתגרים'}
+                      </button>
+                      <button onclick="openUserChallengeGrantsModal('${u.id}')" class="py-1.5 px-2 rounded-lg text-[11px] font-extrabold transition" style="background:var(--bg-card);border:1px solid var(--border-sub);color:var(--text-main)">
+                        ${grantedIds.length && !isUnlimited ? `ערוך משחקים (${grantedIds.length})` : 'בחר משחקים ⚡'}
+                      </button>
+                    </div>
+                  ` : ''}
+
+                  ${!isAdmin && !isUnlimited && grantedSummary ? `<div class="text-[10px] font-bold px-2 py-1 rounded-lg" style="background:var(--bg-card);color:var(--text-muted)">משחקים מותרים: ${grantedSummary}</div>` : ''}
                 </div>
               `;
             }).join('')}
@@ -2895,6 +2914,23 @@
       openAdminPanelModal('perms');
     }
 
+    function toggleUnlimitedChallengeGrant(uid) {
+      if (!isMainAdmin() || isMainAdmin(uid)) return;
+      state.challengeGrants = state.challengeGrants || {};
+      const wasUnlimited = hasUnlimitedChallengeAccess(uid);
+      if (wasUnlimited) {
+        delete state.challengeGrants[uid];
+      } else {
+        state.challengeGrants[uid] = ['*'];
+      }
+      saveState();
+      sbSyncChallengeGrants(state.challengeGrants, uid, !wasUnlimited);
+      render();
+      const u = state.users.find(x => x.id === uid);
+      showMiniToast(!wasUnlimited ? `ניתנה ל-${u ? u.name : ''} גישה חופשית לאתגרים ⚡` : `בוטלה הגישה החופשית של ${u ? u.name : ''}`);
+      openAdminPanelModal('perms');
+    }
+
     function saveSeasonAwards() {
       if (!isMainAdmin()) return;
       state.seasonAwards = {
@@ -2916,7 +2952,7 @@
         showMiniToast('אין לך הרשאה ליצור אתגר למשחק הזה');
         return;
       }
-      const allowedMatches = isMainAdmin()
+      const allowedMatches = hasUnlimitedChallengeAccess()
         ? state.matches.filter(m => m.status !== 'finished')
         : state.matches.filter(m => m.status !== 'finished' && canCreateChallengeForMatch(m.id));
       if (!allowedMatches.length) {
@@ -2960,7 +2996,7 @@
                 <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">משחק / קטגוריה</label>
                 <select id="ch-match" class="surface-input w-full rounded-xl px-3 py-2.5 text-xs focus:outline-none">
                   ${matchOptionsHtml}
-                  ${isMainAdmin() ? `<option value="__general__">אתגר כללי למחזור</option>` : ''}
+                  ${hasUnlimitedChallengeAccess() ? `<option value="__general__">אתגר כללי למחזור</option>` : ''}
                 </select>
               </div>
             </div>
@@ -2990,7 +3026,7 @@
       const selVal = document.getElementById('ch-match').value;
       const linkedMatch = selVal && selVal !== '__general__' ? state.matches.find(x => x.id === selVal) : null;
       const matchId = linkedMatch ? linkedMatch.id : null;
-      if (!isMainAdmin() && (!matchId || !canCreateChallengeForMatch(matchId))) {
+      if (!hasUnlimitedChallengeAccess() && (!matchId || !canCreateChallengeForMatch(matchId))) {
         showMiniToast('אין לך הרשאה ליצור אתגר למשחק הזה');
         return;
       }
