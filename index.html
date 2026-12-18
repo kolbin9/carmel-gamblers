@@ -548,6 +548,7 @@
           parsed.playerPresence = parsed.playerPresence || {};
           parsed.adminEvents = parsed.adminEvents || [];
           parsed.winnerOdds = { ...DEFAULT_WINNER_ODDS, ...(parsed.winnerOdds || {}) };
+          parsed.challengeGrants = parsed.challengeGrants || {};
           parsed.homeRoundFilter = parsed.homeRoundFilter ?? 'all';
           parsed.friendsRoundFilter = parsed.friendsRoundFilter || 15;
           parsed.notifSubTab = parsed.notifSubTab || 'prefs';
@@ -564,6 +565,7 @@
         playerPresence: {},
         adminEvents: [],
         winnerOdds: { ...DEFAULT_WINNER_ODDS },
+        challengeGrants: {},
         activeView: 'home',
         previousView: 'home',
         homeRoundFilter: 'all',
@@ -615,8 +617,28 @@
       const admins = Array.isArray(state.adminIds) ? state.adminIds : DEFAULT_ADMIN_IDS;
       return admins.includes(uid);
     }
+    function getGrantedMatchIds(uid = state.currentUser) {
+      const raw = (state.challengeGrants && Array.isArray(state.challengeGrants[uid])) ? state.challengeGrants[uid] : [];
+      return raw.filter(mid => {
+        const m = state.matches.find(x => x.id === mid);
+        return m && m.status !== 'finished';
+      });
+    }
+    function canCreateChallengeForMatch(matchId, uid = state.currentUser) {
+      if (isMainAdmin(uid)) return true;
+      if (!matchId) return false;
+      return getGrantedMatchIds(uid).includes(matchId);
+    }
     function canManageChallenges(uid = state.currentUser) {
-      return isMainAdmin(uid) || (Array.isArray(state.challengeCreators) && state.challengeCreators.includes(uid));
+      if (isMainAdmin(uid)) return true;
+      return getGrantedMatchIds(uid).length > 0;
+    }
+    function canGradeChallenge(ch, uid = state.currentUser) {
+      if (isMainAdmin(uid)) return true;
+      if (!ch) return false;
+      const u = state.users.find(x => x.id === uid);
+      const grantedAll = (state.challengeGrants && Array.isArray(state.challengeGrants[uid])) ? state.challengeGrants[uid] : [];
+      return Boolean((u && ch.createdBy === u.name) || (ch.matchId && grantedAll.includes(ch.matchId)));
     }
     function isPlayoffMatch(match) {
       if (!match) return false;
@@ -1395,7 +1417,7 @@
                   : `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg surface-sub text-[11px] font-bold" style="color:var(--text-faint)">
                        <span class="opacity-60">⚡</span><span>ללא אתגר</span>
                      </span>`;
-                const addBtnHtml = canManageChallenges()
+                const addBtnHtml = canCreateChallengeForMatch(m.id)
                   ? `<button onclick="openNewChallengeModal('${m.id}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition shrink-0" style="background:var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)">
                        <span>+ הוסף אתגר</span><span>⚡</span>
                      </button>`
@@ -1821,8 +1843,8 @@
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs" style="border-top:1px solid var(--border-card)">
               <span class="tabular-nums" style="color:var(--text-muted)">סה״כ ${totalVotes} הימורים (ללא שמות)</span>
               <div class="flex items-center gap-2">
-                ${canCreate && !isResolved && !isLocked ? `<button onclick="lockChallenge('${c.id}')" class="surface-btn px-2.5 py-1 rounded-lg text-[11px] font-bold">🔒 נעל</button>` : ''}
-                ${canCreate ? `<button onclick="openGradeChallengeModal('${c.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)">${isResolved ? '✏️ ערוך תוצאה' : '✅ הזן תוצאה'}</button>` : (isResolved ? `<span class="font-bold" style="color:${didIWin ? 'var(--green-text)' : 'var(--text-muted)'}">${didIWin ? 'זכית ב-+1 נק׳!' : 'האתגר הסתיים'}</span>` : '')}
+                ${canGradeChallenge(c) && !isResolved && !isLocked ? `<button onclick="lockChallenge('${c.id}')" class="surface-btn px-2.5 py-1 rounded-lg text-[11px] font-bold">🔒 נעל</button>` : ''}
+                ${canGradeChallenge(c) ? `<button onclick="openGradeChallengeModal('${c.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)">${isResolved ? '✏️ ערוך תוצאה' : '✅ הזן תוצאה'}</button>` : (isResolved ? `<span class="font-bold" style="color:${didIWin ? 'var(--green-text)' : 'var(--text-muted)'}">${didIWin ? 'זכית ב-+1 נק׳!' : 'האתגר הסתיים'}</span>` : '')}
               </div>
             </div>
           </article>
@@ -1872,9 +1894,8 @@
     }
 
     function lockChallenge(chId) {
-      if (!canManageChallenges()) return;
       const c = state.challenges.find(x => x.id === chId);
-      if (!c) return;
+      if (!c || !canGradeChallenge(c)) return;
       c.status = 'locked';
       saveState();
       render();
@@ -2535,27 +2556,38 @@
         `;
       } else if (tab === 'perms') {
         contentHtml = `
-          <p class="text-xs mb-3" style="color:var(--text-muted)">כפתור המגן גלוי רק למנהלים (קובי ושי). ניתן להרשות גם לחברים נוספים ליצור אתגרים:</p>
+          <p class="text-xs mb-3" style="color:var(--text-muted)">בחר חבר כדי להגדיר <strong>בדיוק על אילו משחקים</strong> מותר לו ליצור אתגר (הרשאה מוגבלת למשחקים שנבחרו בלבד):</p>
           <div class="space-y-2">
             ${state.users.map(u => {
               const isAdmin = isMainAdmin(u.id);
-              const allowed = canManageChallenges(u.id);
+              const grantedIds = getGrantedMatchIds(u.id);
+              const grantedSummary = grantedIds.slice(0, 2).map(mid => {
+                const gm = state.matches.find(x => x.id === mid);
+                return gm ? `${TEAMS[gm.home].short}–${TEAMS[gm.away].short}` : '';
+              }).filter(Boolean).join(', ') + (grantedIds.length > 2 ? ` (+${grantedIds.length - 2})` : '');
+
               return `
-                <div class="flex items-center justify-between gap-3 p-3 rounded-xl surface-sub">
-                  <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0" style="background:${u.color}">${u.initials}</div>
-                    <div class="min-w-0">
-                      <div class="text-xs font-extrabold truncate" style="color:var(--text-main)">${u.name}</div>
-                      <div class="text-[11px] font-semibold" style="color:${isAdmin ? 'var(--green-text)' : (allowed ? 'var(--amber-text)' : 'var(--text-muted)')}">
-                        ${isAdmin ? '👑 מנהל ראשי' : (allowed ? '⚡ מורשה אתגרים' : 'משתמש רגיל')}
+                <div class="p-3 rounded-xl surface-sub space-y-2">
+                  <div class="flex items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0" style="background:${u.color}">${u.initials}</div>
+                      <div class="min-w-0">
+                        <div class="text-xs font-extrabold truncate" style="color:var(--text-main)">${u.name}</div>
+                        <div class="text-[11px] font-semibold truncate" style="color:${isAdmin ? 'var(--green-text)' : (grantedIds.length ? 'var(--amber-text)' : 'var(--text-muted)')}">
+                          ${isAdmin ? '👑 מנהל ראשי · כל המשחקים' : (grantedIds.length ? `⚡ מורשה ל-${grantedIds.length} משחקים` : 'משתמש רגיל (ללא הרשאה)')}
+                        </div>
                       </div>
                     </div>
+                    ${isAdmin ? `<span class="text-xs font-bold px-2 shrink-0" style="color:var(--green-text)">קבוע</span>` : `
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        ${grantedIds.length ? `<button onclick="revokeUserChallengeGrants('${u.id}')" class="px-2 py-1.5 rounded-lg text-[10px] font-extrabold" style="background:var(--red-soft);color:var(--red-text)">בטל</button>` : ''}
+                        <button onclick="openUserChallengeGrantsModal('${u.id}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition" style="background:${grantedIds.length ? 'var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)' : 'var(--bg-card);border:1px solid var(--border-sub);color:var(--text-main)'}">
+                          ${grantedIds.length ? 'ערוך משחקים' : 'בחר משחקים ⚡'}
+                        </button>
+                      </div>
+                    `}
                   </div>
-                  ${isAdmin ? `<span class="text-xs font-bold px-2" style="color:var(--green-text)">קבוע</span>` : `
-                    <button onclick="toggleCreatorPermission('${u.id}')" class="w-11 h-6 rounded-full p-0.5 transition shrink-0" style="background:${allowed ? '#F59E0B' : 'var(--border-sub)'}">
-                      <div class="w-5 h-5 rounded-full bg-white shadow transition-transform ${allowed ? '-translate-x-5' : 'translate-x-0'}"></div>
-                    </button>
-                  `}
+                  ${!isAdmin && grantedSummary ? `<div class="text-[10px] font-bold px-2 py-1 rounded-lg" style="background:var(--bg-card);color:var(--text-muted)">משחקים מותרים: ${grantedSummary}</div>` : ''}
                 </div>
               `;
             }).join('')}
@@ -2619,15 +2651,115 @@
       `);
     }
 
-    function toggleCreatorPermission(uid) {
+    let grantsDraftUid = null;
+    let grantsDraftIds = new Set();
+    let grantsDraftRound = 15;
+
+    function openUserChallengeGrantsModal(uid, keepDraft = false) {
       if (!isMainAdmin() || isMainAdmin(uid)) return;
-      const nowAllowed = !state.challengeCreators.includes(uid);
-      state.challengeCreators = nowAllowed
-        ? [...state.challengeCreators, uid]
-        : state.challengeCreators.filter(x => x !== uid);
+      const u = state.users.find(x => x.id === uid);
+      if (!u) return;
+
+      const openMatches = state.matches.filter(m => m.status !== 'finished');
+      const rounds = [...new Set(openMatches.map(m => m.round))].sort((a, b) => a - b);
+
+      if (!keepDraft) {
+        grantsDraftUid = uid;
+        grantsDraftIds = new Set(getGrantedMatchIds(uid));
+        grantsDraftRound = rounds[0] || 15;
+      }
+
+      const rMatches = openMatches.filter(m => m.round === grantsDraftRound);
+      const roundChips = rounds.map(r => {
+        const cntInR = openMatches.filter(m => m.round === r && grantsDraftIds.has(m.id)).length;
+        return `
+          <button onclick="setGrantsRound(${r})" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition" style="${grantsDraftRound === r ? 'background:#16A34A;color:#FFFFFF' : 'background:var(--bg-sub);border:1px solid var(--border-card);color:var(--text-muted)'}">
+            מחזור ${r}${cntInR ? ` (${cntInR})` : ''}
+          </button>
+        `;
+      }).join('');
+
+      const listHtml = rMatches.map(m => {
+        const checked = grantsDraftIds.has(m.id);
+        return `
+          <button onclick="toggleGrantMatch('${m.id}')" class="w-full text-right p-2.5 rounded-xl border flex items-center justify-between gap-2 transition" style="${checked ? 'background:var(--amber-soft);border-color:var(--amber-border)' : 'background:var(--bg-sub);border-color:var(--border-card)'}">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="flex items-center gap-1 shrink-0">${teamCrest(m.home, 22)}${teamCrest(m.away, 22)}</div>
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold truncate" style="color:var(--text-main)">${TEAMS[m.home].short} – ${TEAMS[m.away].short}</div>
+                <div class="text-[10px]" style="color:var(--text-muted)">${m.dateLabel}</div>
+              </div>
+            </div>
+            <span class="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-black shrink-0" style="${checked ? 'background:#F59E0B;color:#090C10' : 'background:var(--bg-card);border:1px solid var(--border-sub);color:transparent'}">✓</span>
+          </button>
+        `;
+      }).join('');
+
+      openModal(`
+        <div class="p-5 overflow-y-auto">
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <button onclick="openAdminPanelModal('perms')" class="surface-btn px-2.5 py-1 rounded-lg text-xs font-extrabold shrink-0">→</button>
+              <h3 class="text-sm font-extrabold truncate" style="color:var(--text-main)">⚡ משחקים מותרים ל-${u.name}</h3>
+            </div>
+            <button onclick="closeModal()" class="text-lg shrink-0" style="color:var(--text-muted)">✕</button>
+          </div>
+          <p class="text-[11px] mb-3" style="color:var(--text-muted)">סמן בדיוק באילו משחקים מותר ל-${u.name} להוסיף אתגר (בשאר המשחקים הכפתור לא יופיע אצלו):</p>
+
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-2 mb-2">${roundChips}</div>
+          <div class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${listHtml || '<div class="text-xs text-center py-4" style="color:var(--text-muted)">אין משחקים פתוחים במחזור זה</div>'}</div>
+
+          <div class="grid grid-cols-[1fr_auto] gap-2 mt-4">
+            <button onclick="saveUserChallengeGrants()" class="py-3 rounded-xl bg-[#16A34A] text-white text-xs font-extrabold">
+              שמור הרשאה (${grantsDraftIds.size} משחקים) ✓
+            </button>
+            <button onclick="clearGrantsDraft()" class="px-3.5 py-3 rounded-xl text-xs font-bold" style="background:var(--red-soft);color:var(--red-text)">
+              נקה
+            </button>
+          </div>
+        </div>
+      `);
+    }
+
+    function setGrantsRound(r) {
+      grantsDraftRound = r;
+      openUserChallengeGrantsModal(grantsDraftUid, true);
+    }
+
+    function toggleGrantMatch(mid) {
+      if (grantsDraftIds.has(mid)) grantsDraftIds.delete(mid);
+      else grantsDraftIds.add(mid);
+      openUserChallengeGrantsModal(grantsDraftUid, true);
+    }
+
+    function clearGrantsDraft() {
+      grantsDraftIds.clear();
+      openUserChallengeGrantsModal(grantsDraftUid, true);
+    }
+
+    function saveUserChallengeGrants() {
+      if (!isMainAdmin() || !grantsDraftUid) return;
+      const list = Array.from(grantsDraftIds);
+      state.challengeGrants = state.challengeGrants || {};
+      if (list.length) state.challengeGrants[grantsDraftUid] = list;
+      else delete state.challengeGrants[grantsDraftUid];
       saveState();
+      sbSyncChallengeGrants(state.challengeGrants, grantsDraftUid, list.length > 0);
       render();
-      sbSyncCreatorPermission(uid, nowAllowed);
+      const u = state.users.find(x => x.id === grantsDraftUid);
+      showMiniToast(list.length ? `הוענקה ל-${u ? u.name : ''} הרשאה ל-${list.length} משחקים ⚡` : `בוטלה הרשאת האתגרים של ${u ? u.name : ''}`);
+      openAdminPanelModal('perms');
+    }
+
+    function revokeUserChallengeGrants(uid) {
+      if (!isMainAdmin() || isMainAdmin(uid)) return;
+      state.challengeGrants = state.challengeGrants || {};
+      delete state.challengeGrants[uid];
+      saveState();
+      sbSyncChallengeGrants(state.challengeGrants, uid, false);
+      render();
+      const u = state.users.find(x => x.id === uid);
+      showMiniToast(`בוטלה הרשאת האתגרים של ${u ? u.name : ''}`);
       openAdminPanelModal('perms');
     }
 
@@ -2648,10 +2780,20 @@
 
     function openNewChallengeModal(preselectedMatchId = '') {
       if (!canManageChallenges()) return;
-      const openMatches = state.matches.filter(m => m.status !== 'finished');
-      const rounds = [...new Set(openMatches.map(m => m.round))].sort((a, b) => a - b);
+      if (preselectedMatchId && !canCreateChallengeForMatch(preselectedMatchId)) {
+        showMiniToast('אין לך הרשאה ליצור אתגר למשחק הזה');
+        return;
+      }
+      const allowedMatches = isMainAdmin()
+        ? state.matches.filter(m => m.status !== 'finished')
+        : state.matches.filter(m => m.status !== 'finished' && canCreateChallengeForMatch(m.id));
+      if (!allowedMatches.length) {
+        showMiniToast('אין כרגע משחקים פתוחים שניתנה לך עליהם הרשאה');
+        return;
+      }
+      const rounds = [...new Set(allowedMatches.map(m => m.round))].sort((a, b) => a - b);
       const matchOptionsHtml = rounds.map(r => {
-        const list = openMatches.filter(m => m.round === r);
+        const list = allowedMatches.filter(m => m.round === r);
         return `<optgroup label="מחזור ${r}">` + list.map(m => {
           const lbl = `${TEAMS[m.home].short} · ${TEAMS[m.away].short}`;
           return `<option value="${m.id}" ${preselectedMatchId === m.id ? 'selected' : ''}>${lbl}</option>`;
@@ -2686,7 +2828,7 @@
                 <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">משחק / קטגוריה</label>
                 <select id="ch-match" class="surface-input w-full rounded-xl px-3 py-2.5 text-xs focus:outline-none">
                   ${matchOptionsHtml}
-                  <option value="__general__" ${!preselectedMatchId ? '' : ''}>אתגר כללי למחזור</option>
+                  ${isMainAdmin() ? `<option value="__general__">אתגר כללי למחזור</option>` : ''}
                 </select>
               </div>
             </div>
@@ -2716,6 +2858,10 @@
       const selVal = document.getElementById('ch-match').value;
       const linkedMatch = selVal && selVal !== '__general__' ? state.matches.find(x => x.id === selVal) : null;
       const matchId = linkedMatch ? linkedMatch.id : null;
+      if (!isMainAdmin() && (!matchId || !canCreateChallengeForMatch(matchId))) {
+        showMiniToast('אין לך הרשאה ליצור אתגר למשחק הזה');
+        return;
+      }
       const tag = linkedMatch ? `${TEAMS[linkedMatch.home].short} · ${TEAMS[linkedMatch.away].short}` : 'אתגר כללי למחזור';
       const opts = type === 'choice' ? document.getElementById('ch-opts').value.split(',').map(s => s.trim()).filter(Boolean) : [];
       if (!q || (type === 'choice' && opts.length < 2)) { showMiniToast('הזן שאלה ולפחות 2 אפשרויות'); return; }
@@ -2732,9 +2878,8 @@
     }
 
     function openGradeChallengeModal(chId) {
-      if (!canManageChallenges()) return;
       const c = state.challenges.find(x => x.id === chId);
-      if (!c) return;
+      if (!c || !canGradeChallenge(c)) return;
       if (c.type === 'choice') {
         openModal(`
           <div class="p-5">
@@ -3094,11 +3239,18 @@
       } catch (e) { console.warn('sbSyncNotifPrefs err', e); }
     }
 
-    async function sbSyncCreatorPermission(userId, allowed) {
+    async function sbSyncChallengeGrants(grantsMap, userId, allowed) {
       if (!sbClient) return;
       try {
-        await sbClient.from('league_players').update({ can_create_challenges: allowed }).eq('id', userId);
-      } catch (e) { console.warn('sbSyncCreatorPermission err', e); }
+        await sbClient.from('league_settings').upsert({
+          key: 'challenge_grants',
+          value: grantsMap || {},
+          updated_at: new Date().toISOString()
+        });
+        if (userId) {
+          await sbClient.from('league_players').update({ can_create_challenges: Boolean(allowed) }).eq('id', userId);
+        }
+      } catch (e) { console.warn('sbSyncChallengeGrants err', e); }
     }
 
     async function sbSyncSeasonAwards(aw) {
@@ -3358,6 +3510,12 @@
           const oddsRow = settingsRes.data.find(s => s.key === 'winner_odds');
           if (oddsRow && oddsRow.value && typeof oddsRow.value === 'object') {
             state.winnerOdds = { ...DEFAULT_WINNER_ODDS, ...oddsRow.value };
+          }
+          const grantsRow = settingsRes.data.find(s => s.key === 'challenge_grants');
+          if (grantsRow && grantsRow.value && typeof grantsRow.value === 'object') {
+            state.challengeGrants = grantsRow.value;
+          } else {
+            state.challengeGrants = {};
           }
         }
 
