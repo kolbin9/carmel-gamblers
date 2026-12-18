@@ -2249,39 +2249,166 @@
       `);
     }
 
-    // ---------------- TAB 4: ליגת העל ----------------
+    // ---------------- TAB 4: ליגת העל (טבלה חיה בסגנון 365Scores!) ----------------
+    function computeLiveLeagueTable() {
+      const cloneBase = () => REAL_LEAGUE_TABLE.map(r => ({
+        team: r.team,
+        p: r.p, w: r.w, d: r.d, l: r.l,
+        gf: r.gf, ga: r.ga, pts: r.pts,
+        liveInfo: null
+      }));
+
+      const applyMatches = (rows, includeLive) => {
+        const byTeam = Object.fromEntries(rows.map(r => [r.team, r]));
+        state.matches.forEach(m => {
+          const isFin = m.status === 'finished';
+          const isLiv = m.status === 'live';
+          if (!m.result) return;
+          if (!isFin && !(includeLive && isLiv)) return;
+          const h = byTeam[m.home];
+          const a = byTeam[m.away];
+          if (!h || !a) return;
+          const hg = Number(m.result.home) || 0;
+          const ag = Number(m.result.away) || 0;
+          h.p += 1; a.p += 1;
+          h.gf += hg; h.ga += ag;
+          a.gf += ag; a.ga += hg;
+          let hDelta = 0, aDelta = 0, hOut = 'loss', aOut = 'loss';
+          if (hg > ag) {
+            h.w += 1; h.pts += 3; a.l += 1;
+            hDelta = 3; hOut = 'win'; aDelta = 0; aOut = 'loss';
+          } else if (ag > hg) {
+            a.w += 1; a.pts += 3; h.l += 1;
+            aDelta = 3; aOut = 'win'; hDelta = 0; hOut = 'loss';
+          } else {
+            h.d += 1; h.pts += 1; a.d += 1; a.pts += 1;
+            hDelta = 1; aDelta = 1; hOut = 'draw'; aOut = 'draw';
+          }
+          if (isLiv && includeLive) {
+            h.liveInfo = { matchId: m.id, myGoals: hg, oppGoals: ag, deltaPts: hDelta, outcome: hOut, minute: m.minute || 'חי', opp: TEAMS[m.away].short };
+            a.liveInfo = { matchId: m.id, myGoals: ag, oppGoals: hg, deltaPts: aDelta, outcome: aOut, minute: m.minute || 'חי', opp: TEAMS[m.home].short };
+          }
+        });
+        rows.sort((x, y) => {
+          const gdX = x.gf - x.ga, gdY = y.gf - y.ga;
+          return (y.pts - x.pts) || (gdY - gdX) || (y.w - x.w) || (y.gf - x.gf);
+        });
+        rows.forEach((r, i) => {
+          r.pos = i + 1;
+          const gdVal = r.gf - r.ga;
+          r.gdNum = gdVal;
+          r.gd = gdVal > 0 ? `+${gdVal}` : `${gdVal}`;
+        });
+        return rows;
+      };
+
+      const settled = applyMatches(cloneBase(), false);
+      const settledPosMap = Object.fromEntries(settled.map(r => [r.team, r.pos]));
+      const liveRows = applyMatches(cloneBase(), true);
+      liveRows.forEach(r => {
+        r.posDiff = (settledPosMap[r.team] || r.pos) - r.pos;
+      });
+
+      const liveMatches = state.matches.filter(m => m.status === 'live' && m.result);
+      const finishedNew = state.matches.filter(m => m.status === 'finished' && m.result);
+      return { rows: liveRows, liveCount: liveMatches.length, finishedCount: finishedNew.length };
+    }
+
     function renderLeagueTab() {
-      const rows = REAL_LEAGUE_TABLE.map(r => {
+      const { rows: tableRows, liveCount, finishedCount } = computeLiveLeagueTable();
+      const maxPlayed = Math.max(...tableRows.map(r => r.p));
+
+      const rows = tableRows.map(r => {
         const posColor = r.pos <= 6 ? 'var(--green-text)' : (r.pos >= 13 ? 'var(--red-text)' : 'var(--text-muted)');
         const isHaifa = r.team === 'mhaifa';
+        const lv = r.liveInfo;
+
+        let rowStyle = 'border-bottom:1px solid var(--border-card);';
+        if (lv) {
+          const tint = lv.outcome === 'win'
+            ? 'background:rgba(22,163,74,0.08);border-right:3px solid #16A34A;'
+            : (lv.outcome === 'draw'
+              ? 'background:rgba(245,158,11,0.08);border-right:3px solid #F59E0B;'
+              : 'background:rgba(220,38,38,0.07);border-right:3px solid #DC2626;');
+          rowStyle += tint;
+        } else if (isHaifa) {
+          rowStyle += 'background:var(--green-soft);border-right:3px solid #16A34A;';
+        }
+
+        const posArrow = liveCount > 0 && r.posDiff !== 0
+          ? (r.posDiff > 0
+            ? `<div class="text-[9px] font-black leading-none mt-0.5 text-[#16A34A]">▲${r.posDiff}</div>`
+            : `<div class="text-[9px] font-black leading-none mt-0.5 text-[#DC2626]">▼${Math.abs(r.posDiff)}</div>`)
+          : '';
+
+        let livePillHtml = '';
+        if (lv) {
+          const pillColors = lv.outcome === 'win'
+            ? 'background:#15803D;color:#FFFFFF;'
+            : (lv.outcome === 'draw'
+              ? 'background:#D97706;color:#FFFFFF;'
+              : 'background:#DC2626;color:#FFFFFF;');
+          const deltaTxt = lv.deltaPts > 0 ? `+${lv.deltaPts}` : '0';
+          livePillHtml = `
+            <button onclick="selectFriendMatch('${lv.matchId}'); setTab('friends')" class="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums shadow-sm" style="${pillColors}">
+              <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+              <span dir="ltr">${lv.myGoals}-${lv.oppGoals}</span>
+              <span class="opacity-90 text-[9px]">(${deltaTxt})</span>
+            </button>
+          `;
+        }
+
+        const ptsColor = lv
+          ? (lv.outcome === 'win' ? '#15803D' : (lv.outcome === 'draw' ? '#D97706' : '#DC2626'))
+          : 'var(--text-main)';
+
+        const gdColor = r.gdNum > 0 ? 'var(--green-text)' : (r.gdNum < 0 ? 'var(--red-text)' : 'var(--text-muted)');
+
         return `
-          <div class="grid grid-cols-[24px_1fr_30px_44px_34px_36px] items-center gap-1.5 px-3 py-2.5 last:border-b-0" style="border-bottom:1px solid var(--border-card);${isHaifa ? 'background:var(--green-soft);border-right:3px solid #16A34A;' : ''}">
-            <span class="text-xs font-black text-center tabular-nums" style="color:${posColor}">${r.pos}</span>
-            <div class="flex items-center gap-2 min-w-0">
-              ${teamCrest(r.team, 24)}
-              <span class="text-xs font-bold truncate" style="color:var(--text-main)">${TEAMS[r.team].name}</span>
+          <div class="grid grid-cols-[28px_1fr_26px_42px_32px_34px] items-center gap-1.5 px-3 py-2.5 last:border-b-0" style="${rowStyle}">
+            <div class="text-center">
+              <div class="text-xs font-black tabular-nums leading-none" style="color:${posColor}">${r.pos}</div>
+              ${posArrow}
             </div>
-            <span class="text-xs text-center tabular-nums" style="color:var(--text-muted)">${r.p}</span>
+            <div class="flex items-center gap-1.5 min-w-0">
+              ${teamCrest(r.team, 22)}
+              <span class="text-xs font-bold truncate" style="color:var(--text-main)">${TEAMS[r.team].name}</span>
+              ${livePillHtml}
+            </div>
+            <span class="text-xs text-center tabular-nums font-semibold" style="color:${lv ? 'var(--text-main)' : 'var(--text-muted)'}">${r.p}</span>
             <span class="text-xs text-center tabular-nums" style="color:var(--text-muted)" dir="ltr">${r.ga}:${r.gf}</span>
-            <span class="text-xs text-center font-semibold tabular-nums" style="color:${r.gd.startsWith('+') ? 'var(--green-text)' : 'var(--red-text)'}" dir="ltr">${r.gd}</span>
-            <span class="text-sm font-black text-center tabular-nums" style="color:var(--text-main)">${r.pts}</span>
+            <span class="text-xs text-center font-semibold tabular-nums" style="color:${gdColor}" dir="ltr">${r.gd}</span>
+            <span class="text-sm font-black text-center tabular-nums" style="color:${ptsColor}">${r.pts}</span>
           </div>
         `;
       }).join('');
 
+      const liveHeaderBadge = liveCount > 0
+        ? `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#DC2626] text-white text-[10px] font-black shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>טבלה חיה (${liveCount})</span>`
+        : `<span class="px-2 py-1 rounded-lg text-[10px] font-extrabold shrink-0" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)">מעודכן לייב ✓</span>`;
+
       return `
         <section class="surface-card rounded-2xl overflow-hidden">
-          <div class="px-4 py-3" style="border-bottom:1px solid var(--border-card)">
-            <h2 class="text-sm font-extrabold" style="color:var(--text-main)">טבלת ליגת העל 2026/27</h2>
-            <p class="text-[11px]" style="color:var(--text-muted)">מעודכן לאחר מחזור 14 · מלך שערים: דור פרץ (12)</p>
+          <div class="px-3.5 py-3 flex items-center justify-between gap-2" style="border-bottom:1px solid var(--border-card)">
+            <div class="min-w-0">
+              <h2 class="text-sm font-extrabold" style="color:var(--text-main)">טבלת ליגת העל 2026/27</h2>
+              <p class="text-[11px] truncate" style="color:var(--text-muted)">
+                ${liveCount > 0
+                  ? 'מתעדכנת בזמן אמת לפי תוצאות המשחקים החיים (+3/+1/0)'
+                  : `מתעדכנת אוטומטית אחרי כל משחק · עד מחזור ${maxPlayed}${finishedCount ? ` (${finishedCount} הסתיימו)` : ''}`
+                }
+              </p>
+            </div>
+            ${liveHeaderBadge}
           </div>
-          <div class="grid grid-cols-[24px_1fr_30px_44px_34px_36px] items-center gap-1.5 px-3 py-2 text-[11px] font-bold" style="background:var(--bg-card-head);border-bottom:1px solid var(--border-card);color:var(--text-muted)">
+          <div class="grid grid-cols-[28px_1fr_26px_42px_32px_34px] items-center gap-1.5 px-3 py-2 text-[11px] font-bold" style="background:var(--bg-card-head);border-bottom:1px solid var(--border-card);color:var(--text-muted)">
             <span class="text-center">#</span><span>קבוצה</span><span class="text-center">מש׳</span><span class="text-center">יחס</span><span class="text-center">הפ׳</span><span class="text-center" style="color:var(--text-main)">נק׳</span>
           </div>
           <div>${rows}</div>
-          <div class="px-3.5 py-2.5 flex items-center gap-4 text-[11px]" style="background:var(--bg-card-head);border-top:1px solid var(--border-card);color:var(--text-muted)">
+          <div class="px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]" style="background:var(--bg-card-head);border-top:1px solid var(--border-card);color:var(--text-muted)">
             <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-[#16A34A]"></span> פלייאוף עליון (1–6)</span>
             <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-[#DC2626]"></span> קו אדום (13–14)</span>
+            ${liveCount > 0 ? '<span class="text-[10px] font-bold" style="color:var(--text-body)">▲▼ שינוי מיקום בזמן אמת</span>' : ''}
           </div>
         </section>
       `;
