@@ -2350,13 +2350,13 @@
               : 'background:#DC2626;color:#FFFFFF;');
           const deltaTxt = lv.deltaPts > 0 ? `+${lv.deltaPts}` : '0';
           livePillHtml = `
-            <div class="mt-0.5 flex items-center gap-1">
-              <button onclick="selectFriendMatch('${lv.matchId}'); setTab('friends')" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums shadow-sm leading-none" style="${pillColors}">
+            <div class="mt-0.5 flex items-center gap-1.5">
+              <button onclick="selectFriendMatch('${lv.matchId}'); setTab('friends')" class="shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums shadow-sm leading-none" style="${pillColors}">
                 <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
                 <span dir="ltr">${lv.myGoals}-${lv.oppGoals}</span>
-                <span class="opacity-95 text-[9px]">${deltaTxt}</span>
+                <span class="opacity-95 text-[9px]" dir="ltr">${deltaTxt}</span>
               </button>
-              <span class="text-[9px] font-bold truncate" style="color:var(--text-muted)">${lv.minute} · נגד ${lv.opp}</span>
+              <span class="text-[10px] font-bold whitespace-nowrap" style="color:var(--text-muted)">${lv.minute}</span>
             </div>
           `;
         }
