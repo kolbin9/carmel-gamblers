@@ -1594,7 +1594,7 @@
                 </div>
               ` : `
                 <div class="mt-3 pt-2.5 flex items-center justify-between text-xs" style="border-top:1px solid var(--border-card)">
-                  <span style="color:var(--text-muted)">הניחוש שלך: ${saved ? `${saved.home}:${saved.away}${saved.auto ? ' 🎲' : ''}` : 'לא נוחש'}</span>
+                  <span style="color:var(--text-muted)">הניחוש שלך: ${saved ? `<strong dir="ltr" class="tabular-nums" style="color:var(--text-main)">${saved.away}:${saved.home}</strong>${saved.auto ? ' 🎲' : ''}` : 'לא נוחש'}</span>
                   <div class="flex items-center gap-2">
                     ${(() => {
                       if (!m.result) return `<span class="font-bold" style="color:var(--amber-text)">🔒 ננעל בפתיחה</span>`;
@@ -1661,7 +1661,7 @@
       saveState();
       render();
       sbSyncPrediction(matchId, state.currentUser, cur.home, cur.away, false);
-      showMiniToast(`נשמר בלייב: ${TEAMS[m.home].short} ${cur.home}:${cur.away} ${TEAMS[m.away].short} ✓`);
+      showMiniToast(`נשמר בלייב: ${TEAMS[m.home].short} ${cur.away}:${cur.home} ${TEAMS[m.away].short} ✓`);
     }
 
     function clearPrediction(matchId) {
@@ -3820,17 +3820,17 @@
         const prevFin = prevMap.get(finId);
         const myPred = m.predictions ? m.predictions[me] : null;
         const sc = scorePrediction(myPred, m.result, m);
-        let body = `תוצאה סופית: ${TEAMS[m.home].short} ${m.result.home}:${m.result.away} ${TEAMS[m.away].short}`;
+        let body = `תוצאה סופית: ${TEAMS[m.home].short} ${m.result.away}:${m.result.home} ${TEAMS[m.away].short}`;
         if (myPred && sc && sc.type !== 'none') {
-          if (sc.type === 'exact') body = `🎯 פגיעה בול! +${sc.pts} נק׳ (ניחשת ${myPred.home}:${myPred.away})`;
-          else if (sc.type === 'dir') body = `✅ פגעת בכיוון! +${sc.pts} נק׳ (ניחשת ${myPred.home}:${myPred.away})`;
-          else body = `הפעם 0 נק׳ (ניחשת ${myPred.home}:${myPred.away})`;
+          if (sc.type === 'exact') body = `🎯 פגיעה בול! +${sc.pts} נק׳ (ניחשת ${myPred.away}:${myPred.home})`;
+          else if (sc.type === 'dir') body = `✅ פגעת בכיוון! +${sc.pts} נק׳ (ניחשת ${myPred.away}:${myPred.home})`;
+          else body = `הפעם 0 נק׳ (ניחשת ${myPred.away}:${myPred.home})`;
         }
         const tsIso = m.updatedAt || m.kickoffISO;
         items.push({
           id: finId,
           type: 'match_result',
-          title: `הסתיים: ${TEAMS[m.home].short} ${m.result.home}:${m.result.away} ${TEAMS[m.away].short}`,
+          title: `הסתיים: ${TEAMS[m.home].short} ${m.result.away}:${m.result.home} ${TEAMS[m.away].short}`,
           body,
           time: formatHebDateTime(tsIso) || '',
           ts: tsIso ? new Date(tsIso).getTime() : 0,
