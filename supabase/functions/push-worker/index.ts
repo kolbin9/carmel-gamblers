@@ -447,14 +447,21 @@ async function runWorker(mode: 'fast' | 'cron') {
   const nowMs = now.getTime();
   const quietNow = isIsraelQuietHours(now);
 
-  const [players, preds, overrides, challenges, adminEvents, settings] = await Promise.all([
+  const [players, preds, overrides, challenges, challengeBets, adminEvents, settings] = await Promise.all([
     sbGet('league_players?select=*'),
     sbGet('match_predictions?select=*'),
     sbGet('match_overrides?select=*'),
     sbGet('challenges?select=*'),
+    sbGet('challenge_bets?select=*'),
     sbGet('admin_events?select=*&order=created_at.desc&limit=40'),
     sbGet('league_settings?select=*'),
   ]);
+
+  const chBetMap: Record<string, Record<string, number>> = {};
+  for (const b of challengeBets) {
+    if (!chBetMap[b.challenge_id]) chBetMap[b.challenge_id] = {};
+    chBetMap[b.challenge_id][b.user_id] = Number(b.option_index);
+  }
 
   const settingsMap = Object.fromEntries(settings.map((s: any) => [s.key, s.value]));
   const sentLog: Record<string, string> =
@@ -606,6 +613,36 @@ async function runWorker(mode: 'fast' | 'cron') {
           '⚽ שכחת לנחש!',
           `בעוד כ-${Math.round(minsUntil)} דקות: ${mLabel} — לחץ למלא לפני שריקת הפתיחה`,
           `missing-${m.id}`,
+          true,
+        );
+      }
+    }
+
+    const matchById: Record<string, any> = Object.fromEntries(matches.map((m) => [m.id, m]));
+    for (const ch of challenges) {
+      if (ch.status !== 'open' || !ch.match_id) continue;
+      const m = matchById[ch.match_id];
+      if (!m || m.tbdTime || m.status !== 'upcoming') continue;
+      const minsUntil = (new Date(m.kickoffISO).getTime() - nowMs) / 60000;
+      if (minsUntil <= 5 || minsUntil > 40) continue;
+
+      const meta = ch.options && !Array.isArray(ch.options) ? ch.options : {};
+      const cType = meta.type || 'choice';
+      const mLabel = `${TEAM_NAMES[m.home]} - ${TEAM_NAMES[m.away]}`;
+      for (const p of players) {
+        const prefs = p.notif_prefs || {};
+        if (prefs.missingChallenge === false) continue;
+        const answered =
+          cType === 'free'
+            ? Boolean(meta.freeVotes && String(meta.freeVotes[p.id] || '').trim())
+            : Boolean(chBetMap[ch.id] && chBetMap[ch.id][p.id] !== undefined);
+        if (answered) continue;
+        await notifyPlayer(
+          p,
+          `missing_ch_${ch.id}_${p.id}`,
+          '⏳ שכחת לענות על אתגר! (+1 נק׳)',
+          `בעוד כ-${Math.round(minsUntil)} דקות (${mLabel}): ${ch.title}`,
+          `missing-ch-${ch.id}`,
           true,
         );
       }
