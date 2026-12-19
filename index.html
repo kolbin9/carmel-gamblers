@@ -519,6 +519,15 @@
     };
     const DEFAULT_ADMIN_IDS = ['kobi', 'shai'];
     const DEFAULT_WINNER_ODDS = {"r15_hjlm_hpt": {"h": 2.15, "x": 2.95, "a": 3.25}, "r15_hta_hhaifa": {"h": 1.35, "x": 4.7, "a": 6.3}, "r15_tiberias_ks": {"h": 2.45, "x": 2.85, "a": 2.85}, "r15_mpt_sakhnin": {"h": 2.4, "x": 2.8, "a": 2.95}, "r15_netanya_beitar": {"h": 3.0, "x": 3.45, "a": 2.05}, "r15_hbs_hrg": {"h": 1.2, "x": 5.8, "a": 9.5}, "r15_mhaifa_mta": {"h": 3.7, "x": 3.5, "a": 1.8}};
+    const DEFAULT_TV_CHANNELS = {
+      r15_hjlm_hpt: 'ספורט 1',
+      r15_hta_hhaifa: 'ספורט 4',
+      r15_mpt_sakhnin: 'ספורט 5 Stars',
+      r15_tiberias_ks: 'ספורט 5 לייב HD',
+      r15_netanya_beitar: 'ספורט 2',
+      r15_hbs_hrg: 'ספורט 2',
+      r15_mhaifa_mta: 'ספורט 5'
+    };
     let sbClient = null;
     let sbConnected = false;
     let liveSyncInFlight = false;
@@ -558,6 +567,7 @@
           parsed.playerPresence = parsed.playerPresence || {};
           parsed.adminEvents = parsed.adminEvents || [];
           parsed.winnerOdds = { ...DEFAULT_WINNER_ODDS, ...(parsed.winnerOdds || {}) };
+          parsed.tvChannels = { ...DEFAULT_TV_CHANNELS, ...(parsed.tvChannels || {}) };
           parsed.challengeGrants = parsed.challengeGrants || {};
           parsed.homeRoundFilter = parsed.homeRoundFilter ?? 'all';
           parsed.friendsRoundFilter = parsed.friendsRoundFilter || 15;
@@ -575,6 +585,7 @@
         playerPresence: {},
         adminEvents: [],
         winnerOdds: { ...DEFAULT_WINNER_ODDS },
+        tvChannels: { ...DEFAULT_TV_CHANNELS },
         challengeGrants: {},
         activeView: 'home',
         previousView: 'home',
@@ -1521,6 +1532,18 @@
               </div>
 
               ${(() => {
+                const tv = (state.tvChannels || DEFAULT_TV_CHANNELS)[m.id];
+                if (!tv) return '';
+                return `
+                  <div class="mt-2 flex justify-center">
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold" style="background:var(--bg-sub);border:1px solid var(--border-card);color:var(--text-muted)">
+                      <span>📺</span><span>שידור: ${tv}</span>
+                    </span>
+                  </div>
+                `;
+              })()}
+
+              ${(() => {
                 const od = (state.winnerOdds || DEFAULT_WINNER_ODDS)[m.id];
                 if (!od || !od.h || !od.x || !od.a) return '';
                 const minOdd = Math.min(Number(od.h), Number(od.x), Number(od.a));
@@ -2186,16 +2209,28 @@
 
               <div class="grid grid-cols-2 gap-2 items-start my-1">
                 <div class="flex flex-col items-center text-center min-w-0">
-                  ${teamCrest(m.home, 42)}
-                  <span class="mt-1.5 text-[11px] font-extrabold leading-tight line-clamp-2" style="color:var(--text-main)">${TEAMS[m.home].name}</span>
+                  ${teamCrest(m.home, 40)}
+                  <span class="mt-1 text-[11px] font-extrabold leading-tight line-clamp-2" style="color:var(--text-main)">${TEAMS[m.home].name}</span>
                 </div>
                 <div class="flex flex-col items-center text-center min-w-0">
-                  ${teamCrest(m.away, 42)}
-                  <span class="mt-1.5 text-[11px] font-extrabold leading-tight line-clamp-2" style="color:var(--text-main)">${TEAMS[m.away].name}</span>
+                  ${teamCrest(m.away, 40)}
+                  <span class="mt-1 text-[11px] font-extrabold leading-tight line-clamp-2" style="color:var(--text-main)">${TEAMS[m.away].name}</span>
                 </div>
               </div>
 
-              <div class="mt-2.5 pt-2 flex justify-center" style="border-top:1px solid var(--border-card)">
+              ${(() => {
+                const tv = (state.tvChannels || DEFAULT_TV_CHANNELS)[m.id];
+                if (!tv) return '';
+                return `
+                  <div class="flex justify-center mt-1">
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold max-w-full truncate" style="background:var(--bg-sub);border:1px solid var(--border-card);color:var(--text-muted)">
+                      <span>📺</span><span class="truncate">${tv}</span>
+                    </span>
+                  </div>
+                `;
+              })()}
+
+              <div class="mt-2 pt-2 flex justify-center" style="border-top:1px solid var(--border-card)">
                 ${scorePill}
               </div>
             </div>
@@ -3965,6 +4000,10 @@
           if (oddsRow && oddsRow.value && typeof oddsRow.value === 'object') {
             state.winnerOdds = { ...DEFAULT_WINNER_ODDS, ...oddsRow.value };
           }
+          const tvRow = settingsRes.data.find(s => s.key === 'tv_channels');
+          if (tvRow && tvRow.value && typeof tvRow.value === 'object') {
+            state.tvChannels = { ...DEFAULT_TV_CHANNELS, ...tvRow.value };
+          }
           const grantsRow = settingsRes.data.find(s => s.key === 'challenge_grants');
           if (grantsRow && grantsRow.value && typeof grantsRow.value === 'object') {
             state.challengeGrants = grantsRow.value;
@@ -4186,6 +4225,54 @@
       } catch (e) {}
     }
 
+    let lastTvSyncMs = 0;
+    async function poll365TvChannels() {
+      if (!window.IS_LIVE_DEPLOY) return;
+      if (Date.now() - lastTvSyncMs < 30 * 60 * 1000) return;
+      lastTvSyncMs = Date.now();
+      try {
+        const res = await fetch('https://webws.365scores.com/web/games/fixtures/?appTypeId=5&langId=2&timezoneName=Asia/Jerusalem&userCountryId=6&competitions=42');
+        if (!res.ok) return;
+        const data = await res.json();
+        const games = data.games || [];
+        const mergedTv = { ...DEFAULT_TV_CHANNELS, ...(state.tvChannels || {}) };
+        let changed = false;
+
+        for (const g of games) {
+          if (!g.hasTVNetworks) continue;
+          const hId = NAME_TO_TEAM_ID_365[g.homeCompetitor && g.homeCompetitor.name];
+          const aId = NAME_TO_TEAM_ID_365[g.awayCompetitor && g.awayCompetitor.name];
+          const rnd = Number(g.roundNum);
+          if (!hId || !aId || !rnd) continue;
+          const m = state.matches.find(x => x.round === rnd && x.home === hId && x.away === aId);
+          if (!m || mergedTv[m.id]) continue;
+          try {
+            const dr = await fetch(`https://webws.365scores.com/web/game/?appTypeId=5&langId=2&timezoneName=Asia/Jerusalem&userCountryId=6&gameId=${g.id}`);
+            if (!dr.ok) continue;
+            const dj = await dr.json();
+            const nets = ((dj.game && dj.game.tvNetworks) || []).map(n => n && n.name).filter(Boolean);
+            if (nets.length) {
+              mergedTv[m.id] = nets.join(' / ');
+              changed = true;
+            }
+          } catch (e) {}
+        }
+
+        if (changed) {
+          state.tvChannels = mergedTv;
+          saveState();
+          render();
+          if (sbClient) {
+            sbClient.from('league_settings').upsert({
+              key: 'tv_channels',
+              value: mergedTv,
+              updated_at: new Date().toISOString()
+            }).catch(() => {});
+          }
+        }
+      } catch (e) {}
+    }
+
     function initSupabaseLive() {
       if (!window.IS_LIVE_DEPLOY || !window.supabase || typeof window.supabase.createClient !== 'function') return;
       try {
@@ -4196,6 +4283,7 @@
           recordPlayerPresence(state.currentUser).then(() => hydrateFromSupabase(false));
           checkKickoffAutoGuesses();
           initPushServiceWorker();
+          poll365TvChannels();
         });
 
         // Realtime WebSocket subscription across all 7 tables
