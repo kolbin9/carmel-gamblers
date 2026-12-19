@@ -3502,6 +3502,18 @@
       } catch (e) { console.warn('sbSyncSeasonAwards err', e); }
     }
 
+    function triggerEdgePushWorker(mode = 'fast') {
+      if (!window.IS_LIVE_DEPLOY || !SB_URL) return;
+      try {
+        fetch(`${SB_URL}/functions/v1/push-worker`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': SB_KEY },
+          body: JSON.stringify({ mode }),
+          keepalive: true
+        }).catch(() => {});
+      } catch (e) {}
+    }
+
     async function sbSyncMatchOverride(m) {
       if (!sbClient) return;
       try {
@@ -3515,6 +3527,7 @@
           date_label: m.dateLabel || null,
           updated_at: new Date().toISOString()
         });
+        if (m.status === 'finished') triggerEdgePushWorker('fast');
       } catch (e) { console.warn('sbSyncMatchOverride err', e); }
     }
 
@@ -3545,6 +3558,7 @@
             message: `⚡ אתגר חדש מ-${getCurrentUserObj().name}: ${c.question}`
           });
         }
+        if (isNew || c.status === 'resolved') triggerEdgePushWorker('fast');
       } catch (e) { console.warn('sbUpsertChallenge err', e); }
     }
 
@@ -3591,6 +3605,7 @@
             user_id: uid,
             message: `🟢 ${pname} נכנס/ה לראשונה לאפליקציה (${device})`
           });
+          triggerEdgePushWorker('fast');
         } else {
           await sbClient
             .from('league_players')
