@@ -1622,32 +1622,50 @@
             הגדרות התראות
           </button>
           <button onclick="setNotifSubTab('history')" class="py-2 rounded-lg text-xs font-extrabold transition" style="${state.notifSubTab === 'history' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
-            היסטוריה (${state.notifications.length})
+            היסטוריה (${state.notifications.filter(n => n.type !== 'login').length})
           </button>
         </div>
       `;
 
       if (state.notifSubTab === 'history') {
-        const list = state.notifications.length > 0
-          ? state.notifications.map(n => `
-            <button onclick="${n.type === 'login' ? `openAdminPanelModal('logins')` : `${n.highlightId ? `highlightChallengeId='${n.highlightId}';` : ''} setTab('${n.targetView || 'home'}')`}" class="w-full text-right p-3.5 rounded-2xl surface-card transition flex items-start gap-3">
-              <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-base" style="background:${n.type === 'challenge' ? 'var(--amber-soft)' : 'var(--green-soft)'};color:${n.type === 'challenge' ? 'var(--amber-text)' : 'var(--green-text)'}">
-                ${n.type === 'challenge' ? '⚡' : (n.type === 'login' ? '🟢' : '⏰')}
-              </div>
-              <div class="flex-1 min-w-0">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-extrabold" style="color:var(--text-main)">${n.title}</span>
-                  <span class="text-[11px] shrink-0" style="color:var(--text-faint)">${n.time}</span>
+        const historyItems = state.notifications.filter(n => n.type !== 'login');
+        const list = historyItems.length > 0
+          ? historyItems.map(n => {
+            const onClickExpr = n.matchId && n.type === 'match_result'
+              ? `selectFriendMatch('${n.matchId}'); setTab('friends')`
+              : (n.highlightId
+                ? `openMatchChallenge('${n.highlightId}', '${n.matchId || ''}')`
+                : `setTab('${n.targetView || 'home'}')`);
+            const iconBg = n.type === 'challenge'
+              ? 'background:var(--amber-soft);color:var(--amber-text)'
+              : (n.type === 'challenge_result' || n.type === 'match_result'
+                ? 'background:var(--green-soft);color:var(--green-text)'
+                : 'background:var(--bg-sub);color:var(--text-main)');
+            const iconChar = n.type === 'challenge'
+              ? '⚡'
+              : (n.type === 'challenge_result'
+                ? '🎯'
+                : (n.type === 'match_result' ? '🔥' : '🔔'));
+            return `
+              <button onclick="${onClickExpr}" class="w-full text-right p-3.5 rounded-2xl surface-card transition flex items-start gap-3">
+                <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-base" style="${iconBg}">
+                  ${iconChar}
                 </div>
-                <p class="text-xs mt-0.5 leading-snug" style="color:var(--text-muted)">${n.body}</p>
-              </div>
-            </button>
-          `).join('')
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold truncate" style="color:var(--text-main)">${n.title}</span>
+                    <span class="text-[11px] shrink-0 tabular-nums" style="color:var(--text-faint)">${n.time}</span>
+                  </div>
+                  <p class="text-xs mt-0.5 leading-snug" style="color:var(--text-muted)">${n.body}</p>
+                </div>
+              </button>
+            `;
+          }).join('')
           : `
             <section class="surface-card rounded-2xl p-8 text-center space-y-2">
               <div class="w-12 h-12 mx-auto rounded-2xl surface-sub flex items-center justify-center text-xl">🔔</div>
               <div class="text-sm font-extrabold" style="color:var(--text-main)">אין התראות עדיין</div>
-              <p class="text-xs" style="color:var(--text-muted)">תזכורות מחזור, אתגרים חדשים ועדכוני תוצאות יופיעו כאן.</p>
+              <p class="text-xs" style="color:var(--text-muted)">אתגרים חדשים, תוצאות אתגרים ותוצאות משחקים שהסתיימו יופיעו כאן.</p>
             </section>
           `;
         return `${backBar}${subTabs}<div class="space-y-2.5">${list}</div>`;
@@ -2685,62 +2703,24 @@
       `;
     }
 
-    // --- ADMIN PANEL (LOGINS TRACKER + PERMISSIONS + MANUAL SEASON AWARDS) ---
-    function openAdminPanelModal(tab = 'logins') {
+    // --- ADMIN PANEL (PERMISSIONS + MANUAL SEASON AWARDS) ---
+    function openAdminPanelModal(tab = 'perms') {
       if (!isMainAdmin()) return;
-
-      const joinedCount = state.users.filter(u => state.playerPresence && state.playerPresence[u.id] && state.playerPresence[u.id].first_seen_at).length;
+      if (tab !== 'perms' && tab !== 'season') tab = 'perms';
 
       const tabsHtml = `
-        <div class="grid grid-cols-3 gap-1 p-1 rounded-xl surface-sub mb-4">
-          <button onclick="openAdminPanelModal('logins')" class="py-2 rounded-lg text-[11px] font-extrabold transition" style="${tab === 'logins' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
-            כניסות (${joinedCount}/7)
-          </button>
-          <button onclick="openAdminPanelModal('perms')" class="py-2 rounded-lg text-[11px] font-extrabold transition" style="${tab === 'perms' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl surface-sub mb-4">
+          <button onclick="openAdminPanelModal('perms')" class="py-2 rounded-lg text-xs font-extrabold transition" style="${tab === 'perms' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
             מורשי אתגרים
           </button>
-          <button onclick="openAdminPanelModal('season')" class="py-2 rounded-lg text-[11px] font-extrabold transition" style="${tab === 'season' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
+          <button onclick="openAdminPanelModal('season')" class="py-2 rounded-lg text-xs font-extrabold transition" style="${tab === 'season' ? 'background:var(--bg-card);color:var(--text-main);box-shadow:var(--card-shadow)' : 'color:var(--text-muted)'}">
             אלופה ומלך
           </button>
         </div>
       `;
 
       let contentHtml = '';
-      if (tab === 'logins') {
-        contentHtml = `
-          <div class="flex items-center justify-between gap-2 mb-3">
-            <p class="text-xs" style="color:var(--text-muted)">מעקב חי אחרי כל חבר שהתחבר ללינק האישי שלו:</p>
-            <button onclick="hydrateFromSupabase().then(() => openAdminPanelModal('logins'))" class="text-[11px] font-extrabold px-2.5 py-1 rounded-lg surface-btn shrink-0">רענן ↻</button>
-          </div>
-          <div class="space-y-2">
-            ${state.users.map(u => {
-              const pres = (state.playerPresence || {})[u.id];
-              const joined = Boolean(pres && pres.first_seen_at);
-              const isAdm = isMainAdmin(u.id);
-              return `
-                <div class="flex items-center justify-between gap-2.5 p-2.5 rounded-xl surface-sub">
-                  <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0" style="background:${u.color}">${u.initials}</div>
-                    <div class="min-w-0">
-                      <div class="text-xs font-extrabold truncate flex items-center gap-1" style="color:var(--text-main)">
-                        <span>${u.name}</span>
-                        ${isAdm ? '<span class="text-[10px] px-1.5 py-0.5 rounded font-bold" style="background:var(--green-soft);color:var(--green-text)">מנהל</span>' : ''}
-                      </div>
-                      <div class="text-[10px] font-semibold mt-0.5" style="color:${joined ? 'var(--green-text)' : 'var(--text-faint)'}">
-                        ${joined ? `כניסה ראשונה: ${formatHebDateTime(pres.first_seen_at)}${pres.device_info ? ' · ' + pres.device_info : ''}` : 'טרם פתח את הלינק'}
-                      </div>
-                    </div>
-                  </div>
-                  <span class="shrink-0 px-2 py-1 rounded-lg text-[10px] font-extrabold" style="${joined ? 'background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)' : 'background:var(--bg-card);border:1px solid var(--border-card);color:var(--text-faint)'}">
-                    ${joined ? '✓ התחבר' : '⏳ ממתין'}
-                  </span>
-                </div>
-              `;
-            }).join('')}
-          </div>
-          <button onclick="closeModal()" class="w-full mt-4 py-3 rounded-xl bg-[#16A34A] text-white text-xs font-extrabold">סגור</button>
-        `;
-      } else if (tab === 'perms') {
+      if (tab === 'perms') {
         contentHtml = `
           <p class="text-xs mb-3" style="color:var(--text-muted)">אפשר לתת לכל חבר <strong>גישה חופשית לאתגרים</strong> או לבחור <strong>משחקים ספציפיים</strong> בלבד:</p>
           <div class="space-y-2">
@@ -3672,32 +3652,78 @@
       } catch (e) { console.warn('recordPlayerPresence err', e); }
     }
 
-    function applyAdminEventsToNotifications(events, triggerLiveToast = false) {
-      if (!isMainAdmin() || !Array.isArray(events)) return;
-      state.adminEvents = events;
-      events.forEach(ev => {
-        if (ev.event_type !== 'first_login') return;
-        const evKey = 'ev_' + ev.id;
-        const alreadyInList = state.notifications.some(n => n.id === evKey);
-        if (!alreadyInList) {
-          const isNewRealtime = triggerLiveToast && !seenAdminEventIds.has(ev.id) && ev.user_id !== state.currentUser;
-          state.notifications.unshift({
-            id: evKey,
-            type: 'login',
-            title: 'חבר חדש התחבר לאפליקציה 🟢',
-            body: ev.message,
-            time: formatHebDateTime(ev.created_at) || 'עכשיו',
-            read: ev.user_id === state.currentUser,
-            targetView: 'home'
+    function syncNotificationHistory(isRealtimeUpdate = false) {
+      const prevMap = new Map((state.notifications || []).filter(n => n.type !== 'login').map(n => [n.id, n]));
+      const items = [];
+      const me = state.currentUser;
+
+      (state.challenges || []).forEach(c => {
+        const ts = c.createdAt ? new Date(c.createdAt).getTime() : 0;
+        const myVote = c.votes ? c.votes[me] : undefined;
+        const isUnansweredOpen = c.status === 'open' && (myVote === undefined || myVote === null || myVote === '');
+        const newId = 'ch_new_' + c.id;
+        const prevNew = prevMap.get(newId);
+        items.push({
+          id: newId,
+          type: 'challenge',
+          title: `אתגר חדש · ${c.tag || 'ליגת העל'}`,
+          body: `${c.question}${c.createdBy ? ` (${c.createdBy})` : ''}`,
+          time: formatHebDateTime(c.createdAt) || 'עכשיו',
+          ts,
+          read: prevNew ? prevNew.read : !isUnansweredOpen,
+          targetView: 'challenges',
+          highlightId: c.id,
+          matchId: c.matchId || ''
+        });
+
+        if (c.status === 'resolved') {
+          const didWin = (c.type === 'choice' && myVote === c.correctOption) ||
+            (c.type === 'free' && Array.isArray(c.manualWinners) && c.manualWinners.includes(me));
+          const resId = 'ch_res_' + c.id;
+          const prevRes = prevMap.get(resId);
+          items.push({
+            id: resId,
+            type: 'challenge_result',
+            title: `תוצאת אתגר נסגרה · ${c.tag || 'ליגת העל'}`,
+            body: didWin ? `🎉 זכית ב-+1 נק׳! — ${c.question}` : `האתגר הסתיים — ${c.question}`,
+            time: formatHebDateTime(c.createdAt) || '',
+            ts: ts + 1000,
+            read: prevRes ? prevRes.read : !isRealtimeUpdate,
+            targetView: 'challenges',
+            highlightId: c.id,
+            matchId: c.matchId || ''
           });
-          if (isNewRealtime) {
-            playChime();
-            showPushBanner('כניסה ראשונה לאפליקציה 🟢', ev.message, 'home', null, 'צפה');
-          }
         }
-        seenAdminEventIds.add(ev.id);
       });
-      if (state.notifications.length > 40) state.notifications = state.notifications.slice(0, 40);
+
+      (state.matches || []).forEach(m => {
+        if (m.status !== 'finished' || !m.result) return;
+        const finId = 'fin_' + m.id;
+        const prevFin = prevMap.get(finId);
+        const myPred = m.predictions ? m.predictions[me] : null;
+        const sc = scorePrediction(myPred, m.result, m);
+        let body = `תוצאה סופית: ${TEAMS[m.home].short} ${m.result.home}:${m.result.away} ${TEAMS[m.away].short}`;
+        if (myPred && sc && sc.type !== 'none') {
+          if (sc.type === 'exact') body = `🎯 פגיעה בול! +${sc.pts} נק׳ (ניחשת ${myPred.home}:${myPred.away})`;
+          else if (sc.type === 'dir') body = `✅ פגעת בכיוון! +${sc.pts} נק׳ (ניחשת ${myPred.home}:${myPred.away})`;
+          else body = `הפעם 0 נק׳ (ניחשת ${myPred.home}:${myPred.away})`;
+        }
+        const tsIso = m.updatedAt || m.kickoffISO;
+        items.push({
+          id: finId,
+          type: 'match_result',
+          title: `הסתיים: ${TEAMS[m.home].short} ${m.result.home}:${m.result.away} ${TEAMS[m.away].short}`,
+          body,
+          time: formatHebDateTime(tsIso) || '',
+          ts: tsIso ? new Date(tsIso).getTime() : 0,
+          read: prevFin ? prevFin.read : !isRealtimeUpdate,
+          targetView: 'friends',
+          matchId: m.id
+        });
+      });
+
+      items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      state.notifications = items.slice(0, 40);
     }
 
     async function hydrateFromSupabase(isRealtimeUpdate = false) {
@@ -3712,12 +3738,9 @@
           sbClient.from('challenge_bets').select('*'),
           sbClient.from('league_settings').select('*')
         ];
-        if (isMainAdmin()) {
-          queries.push(sbClient.from('admin_events').select('*').order('created_at', { ascending: false }).limit(30));
-        }
 
         const results = await Promise.all(queries);
-        const [playersRes, predsRes, ovRes, chRes, betsRes, settingsRes, eventsRes] = results;
+        const [playersRes, predsRes, ovRes, chRes, betsRes, settingsRes] = results;
 
         if (playersRes && Array.isArray(playersRes.data) && playersRes.data.length) {
           const admins = [];
@@ -3766,6 +3789,7 @@
           if (o) {
             m.status = o.status || 'upcoming';
             m.minute = o.minute || null;
+            m.updatedAt = o.updated_at || null;
             if (o.home_score !== null && o.away_score !== null) {
               m.result = { home: Number(o.home_score), away: Number(o.away_score) };
             }
@@ -3797,6 +3821,7 @@
               status: row.status || 'open',
               showVoteCounts: Boolean(meta.showVoteCounts),
               createdBy: row.created_by || '',
+              createdAt: row.created_at || null,
               options: meta.opts || [],
               votes,
               correctOption: row.winner_index !== null && row.winner_index !== undefined ? Number(row.winner_index) : null,
@@ -3830,9 +3855,7 @@
           }
         }
 
-        if (eventsRes && Array.isArray(eventsRes.data)) {
-          applyAdminEventsToNotifications(eventsRes.data, isRealtimeUpdate);
-        }
+        syncNotificationHistory(isRealtimeUpdate);
 
         sbConnected = true;
         saveState();
