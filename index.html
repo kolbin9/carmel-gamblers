@@ -927,7 +927,86 @@
       else openPlayerProfile(state.currentUser);
     }
 
+    const inAppNavStack = [];
+    let lastBackExitPromptAt = 0;
+
+    function ensureBackGuard() {
+      try {
+        if (!window.history || typeof window.history.pushState !== 'function') return;
+        if (!window.history.state || !window.history.state.carmelGuard) {
+          window.history.pushState({ carmelGuard: true }, '');
+        }
+      } catch (e) {}
+    }
+
+    function pushAppNavSnapshot() {
+      const snap = {
+        view: state.activeView,
+        chFilter: challengeFilterMatchId || null,
+        profileUid: state.selectedProfileUserId || null
+      };
+      const top = inAppNavStack[inAppNavStack.length - 1];
+      if (!top || top.view !== snap.view || top.chFilter !== snap.chFilter || top.profileUid !== snap.profileUid) {
+        inAppNavStack.push(snap);
+        if (inAppNavStack.length > 25) inAppNavStack.shift();
+      }
+      ensureBackGuard();
+    }
+
+    function initAndroidBackHandler() {
+      try {
+        if (window.history && typeof window.history.replaceState === 'function') {
+          if (!window.history.state || (!window.history.state.carmelRoot && !window.history.state.carmelGuard)) {
+            window.history.replaceState({ carmelRoot: true }, '');
+          }
+          ensureBackGuard();
+        }
+      } catch (e) {}
+
+      window.addEventListener('popstate', () => {
+        const modalRoot = document.getElementById('modal-root');
+        if (modalRoot && !modalRoot.classList.contains('hidden')) {
+          closeModal();
+          ensureBackGuard();
+          return;
+        }
+        if (inAppNavStack.length > 0) {
+          const prev = inAppNavStack.pop();
+          state.activeView = prev.view || 'home';
+          challengeFilterMatchId = prev.chFilter || null;
+          if (prev.profileUid) state.selectedProfileUserId = prev.profileUid;
+          saveState();
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          ensureBackGuard();
+          return;
+        }
+        if (state.activeView !== 'home' || challengeFilterMatchId) {
+          state.activeView = 'home';
+          challengeFilterMatchId = null;
+          saveState();
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          ensureBackGuard();
+          return;
+        }
+        const now = Date.now();
+        if (now - lastBackExitPromptAt < 2200) {
+          // Second back press on Home within 2.2s: exit cleanly
+          try { window.history.back(); } catch (e) {}
+          return;
+        }
+        lastBackExitPromptAt = now;
+        ensureBackGuard();
+        showMiniToast('לחץ שוב על חזור ליציאה מהאפליקציה');
+      });
+    }
+
     function setTab(view, keepChFilter = false) {
+      const nextFilter = keepChFilter ? challengeFilterMatchId : null;
+      if (state.activeView !== view || challengeFilterMatchId !== nextFilter) {
+        pushAppNavSnapshot();
+      }
       if (state.activeView !== view && !['notifications', 'profile'].includes(state.activeView)) {
         state.previousView = state.activeView;
       }
@@ -941,6 +1020,7 @@
     }
 
     function openPlayerProfile(uid) {
+      pushAppNavSnapshot();
       if (!['notifications', 'profile'].includes(state.activeView)) {
         state.previousView = state.activeView;
       }
@@ -957,6 +1037,7 @@
         setTab(state.previousView || 'home');
         return;
       }
+      pushAppNavSnapshot();
       const hadUnread = state.notifications.some(n => !n.read);
       if (hadUnread) state.notifSubTab = 'history';
       state.notifications.forEach(n => n.read = true);
@@ -2532,6 +2613,7 @@
     function openModal(innerHtml) {
       document.getElementById('modal-box').innerHTML = innerHtml;
       document.getElementById('modal-root').classList.remove('hidden');
+      ensureBackGuard();
     }
     function closeModal() { document.getElementById('modal-root').classList.add('hidden'); }
 
@@ -2657,6 +2739,7 @@
     function openKobiPeek() {
       if (state.currentUser !== 'kobi') return;
       closeModal();
+      pushAppNavSnapshot();
       if (!['notifications', 'profile', 'kobi_peek'].includes(state.activeView)) {
         state.previousView = state.activeView;
       }
@@ -4152,6 +4235,7 @@
     }
 
     if (resolvePersonalIdentity()) {
+      initAndroidBackHandler();
       render();
       initSupabaseLive();
     }
