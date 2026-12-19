@@ -3001,8 +3001,26 @@
               </div>
             </div>
             <div id="ch-opts-wrap">
-              <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">אפשרויות בחירה (מופרדות בפסיק)</label>
-              <input id="ch-opts" type="text" value="כן, לא" class="surface-input w-full rounded-xl px-3.5 py-2.5 text-sm focus:outline-none" />
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="block text-xs font-bold" style="color:var(--text-muted)">תשובות אפשריות</label>
+                <span id="ch-opts-count" class="text-[11px] font-semibold" style="color:var(--text-dim)">2 תשובות</span>
+              </div>
+              <div id="ch-opts-list" class="space-y-2">
+                <div class="ch-opt-row flex items-center gap-2">
+                  <span class="ch-opt-num w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-black shrink-0" style="background:var(--amber-soft);color:var(--amber-text)">1</span>
+                  <input type="text" placeholder="תשובה 1 (למשל: כן)" class="ch-opt-input surface-input flex-1 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none" />
+                  <button type="button" onclick="removeChallengeOptRow(this)" class="ch-opt-del hidden w-8 h-8 rounded-xl items-center justify-center text-xs font-bold shrink-0 transition" style="background:var(--bg-sub);border:1px solid var(--border-sub);color:var(--text-muted)" aria-label="הסר תשובה">✕</button>
+                </div>
+                <div class="ch-opt-row flex items-center gap-2">
+                  <span class="ch-opt-num w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-black shrink-0" style="background:var(--amber-soft);color:var(--amber-text)">2</span>
+                  <input type="text" placeholder="תשובה 2 (למשל: לא)" class="ch-opt-input surface-input flex-1 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none" />
+                  <button type="button" onclick="removeChallengeOptRow(this)" class="ch-opt-del hidden w-8 h-8 rounded-xl items-center justify-center text-xs font-bold shrink-0 transition" style="background:var(--bg-sub);border:1px solid var(--border-sub);color:var(--text-muted)" aria-label="הסר תשובה">✕</button>
+                </div>
+              </div>
+              <button type="button" onclick="addChallengeOptRow()" class="mt-2 w-full py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition" style="background:var(--amber-soft);border:1px dashed var(--amber-border);color:var(--amber-text)">
+                <span>＋</span>
+                <span>הוסף תשובה</span>
+              </button>
             </div>
             <div class="surface-sub rounded-xl px-3 py-2 text-[11px]" style="color:var(--text-muted)">
               כל אתגר מזכה את הזוכים ב-<strong style="color:var(--amber-text)">+1 נקודה</strong> שמתווספת אוטומטית לטבלה ולעמודת נק׳ אתגרים.
@@ -3013,6 +3031,56 @@
           </div>
         </div>
       `);
+    }
+
+    function refreshChallengeOptRows() {
+      const list = document.getElementById('ch-opts-list');
+      if (!list) return;
+      const rows = [...list.querySelectorAll('.ch-opt-row')];
+      rows.forEach((row, idx) => {
+        const num = row.querySelector('.ch-opt-num');
+        const inp = row.querySelector('.ch-opt-input');
+        const del = row.querySelector('.ch-opt-del');
+        if (num) num.textContent = String(idx + 1);
+        if (inp) {
+          inp.placeholder = idx === 0 ? 'תשובה 1 (למשל: כן)' : idx === 1 ? 'תשובה 2 (למשל: לא)' : `תשובה ${idx + 1}`;
+        }
+        if (del) {
+          del.classList.toggle('hidden', rows.length <= 2);
+          del.classList.toggle('flex', rows.length > 2);
+        }
+      });
+      const cnt = document.getElementById('ch-opts-count');
+      if (cnt) cnt.textContent = `${rows.length} תשובות`;
+    }
+
+    function addChallengeOptRow(initialValue = '') {
+      const list = document.getElementById('ch-opts-list');
+      if (!list) return;
+      if (list.querySelectorAll('.ch-opt-row').length >= 10) {
+        showMiniToast('אפשר להוסיף עד 10 תשובות');
+        return;
+      }
+      const row = document.createElement('div');
+      row.className = 'ch-opt-row flex items-center gap-2';
+      row.innerHTML = `
+        <span class="ch-opt-num w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-black shrink-0" style="background:var(--amber-soft);color:var(--amber-text)"></span>
+        <input type="text" class="ch-opt-input surface-input flex-1 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none" />
+        <button type="button" onclick="removeChallengeOptRow(this)" class="ch-opt-del flex w-8 h-8 rounded-xl items-center justify-center text-xs font-bold shrink-0 transition" style="background:var(--bg-sub);border:1px solid var(--border-sub);color:var(--text-muted)" aria-label="הסר תשובה">✕</button>
+      `;
+      const inp = row.querySelector('.ch-opt-input');
+      if (initialValue) inp.value = initialValue;
+      list.appendChild(row);
+      refreshChallengeOptRows();
+      inp.focus();
+    }
+
+    function removeChallengeOptRow(btn) {
+      const list = document.getElementById('ch-opts-list');
+      if (!list || list.querySelectorAll('.ch-opt-row').length <= 2) return;
+      const row = btn.closest('.ch-opt-row');
+      if (row) row.remove();
+      refreshChallengeOptRows();
     }
 
     function toggleChallengeOptsField() {
@@ -3031,8 +3099,10 @@
         return;
       }
       const tag = linkedMatch ? `${TEAMS[linkedMatch.home].short} · ${TEAMS[linkedMatch.away].short}` : 'אתגר כללי למחזור';
-      const opts = type === 'choice' ? document.getElementById('ch-opts').value.split(',').map(s => s.trim()).filter(Boolean) : [];
-      if (!q || (type === 'choice' && opts.length < 2)) { showMiniToast('הזן שאלה ולפחות 2 אפשרויות'); return; }
+      const opts = type === 'choice'
+        ? [...document.querySelectorAll('#ch-opts-list .ch-opt-input')].map(el => el.value.trim()).filter(Boolean)
+        : [];
+      if (!q || (type === 'choice' && opts.length < 2)) { showMiniToast('הזן שאלה ולפחות 2 תשובות'); return; }
       const newCh = {
         id: 'ch_' + Date.now(), matchId, tag, question: q, type, points: 1, status: 'open',
         createdBy: getCurrentUserObj().name, options: opts, votes: {}, correctOption: null, correctText: '', manualWinners: []
