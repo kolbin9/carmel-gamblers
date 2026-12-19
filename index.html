@@ -641,6 +641,10 @@
       });
     }
     function canCreateChallengeForMatch(matchId, uid = state.currentUser) {
+      if (matchId) {
+        const m = state.matches.find(x => x.id === matchId);
+        if (m && m.status === 'finished') return false;
+      }
       if (hasUnlimitedChallengeAccess(uid)) return true;
       if (!matchId) return false;
       return getGrantedMatchIds(uid).includes(matchId);
