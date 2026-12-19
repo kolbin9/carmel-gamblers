@@ -670,6 +670,24 @@
       if (!match.tbdTime && match.kickoffISO && getNowMs() >= new Date(match.kickoffISO).getTime()) return true;
       return false;
     }
+    function getChallengeLinkedMatch(c) {
+      if (!c || !Array.isArray(state.matches)) return null;
+      if (c.matchId) return state.matches.find(m => m.id === c.matchId) || null;
+      if (c.tag && c.tag !== 'אתגר כללי למחזור') {
+        return state.matches.find(m =>
+          `${TEAMS[m.home].short} · ${TEAMS[m.away].short}` === c.tag ||
+          `${TEAMS[m.home].name} · ${TEAMS[m.away].name}` === c.tag
+        ) || null;
+      }
+      return null;
+    }
+    function isChallengeVotingLocked(c) {
+      if (!c) return true;
+      if (c.status === 'resolved' || c.status === 'locked') return true;
+      const lm = getChallengeLinkedMatch(c);
+      if (lm && isMatchLocked(lm)) return true;
+      return false;
+    }
     function saveState() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {} }
     function getCurrentUserObj() { return state.users.find(u => u.id === state.currentUser) || state.users[0]; }
 
@@ -956,7 +974,7 @@
       updateHeaderChrome();
 
       const unvotedOpenCh = (state.challenges || []).filter(c => {
-        if (c.status !== 'open') return false;
+        if (isChallengeVotingLocked(c)) return false;
         const v = c.votes && c.votes[state.currentUser];
         return v === undefined || v === null || v === '';
       }).length;
@@ -1450,8 +1468,8 @@
 
               ${(() => {
                 const mChs = getMatchChallenges(m);
-                const openUnvoted = mChs.find(c => c.status === 'open' && c.votes && c.votes[state.currentUser] === undefined);
-                const anyOpen = mChs.find(c => c.status === 'open');
+                const openUnvoted = mChs.find(c => !isChallengeVotingLocked(c) && c.votes && c.votes[state.currentUser] === undefined);
+                const anyOpen = mChs.find(c => !isChallengeVotingLocked(c));
                 const firstCh = openUnvoted || anyOpen || mChs[0];
                 const indicatorHtml = mChs.length > 0
                   ? `<button onclick="openMatchChallenge('${firstCh.id}', '${m.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition" style="background:var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)">
@@ -1839,14 +1857,17 @@
         const totalVotes = Object.keys(c.votes).length;
         const isHighlighted = highlightChallengeId === c.id;
         const isResolved = c.status === 'resolved';
-        const isLocked = c.status === 'locked';
+        const isAutoLockedByKickoff = !isResolved && c.status !== 'locked' && isChallengeVotingLocked(c);
+        const isLocked = c.status === 'locked' || isAutoLockedByKickoff;
         const showCounts = isResolved || Boolean(c.showVoteCounts);
 
         const statusBadge = isResolved
           ? '<span class="px-2 py-0.5 rounded-md surface-sub text-[11px] font-bold" style="color:var(--text-muted)">הסתיים</span>'
-          : (isLocked
-            ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold" style="background:var(--red-soft);color:var(--red-text)">🔒 נעול</span>'
-            : '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold" style="background:var(--green-soft);color:var(--green-text)">פתוח</span>');
+          : (isAutoLockedByKickoff
+            ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold" style="background:var(--red-soft);color:var(--red-text)">🔒 ננעל (המשחק החל)</span>'
+            : (isLocked
+              ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold" style="background:var(--red-soft);color:var(--red-text)">🔒 נעול</span>'
+              : '<span class="px-2 py-0.5 rounded-md text-[11px] font-bold" style="background:var(--green-soft);color:var(--green-text)">פתוח</span>'));
 
         let bodyHtml = '';
         if (c.type === 'choice') {
@@ -1947,7 +1968,12 @@
 
     function voteChallenge(chId, optIdx) {
       const c = state.challenges.find(x => x.id === chId);
-      if (!c || c.status !== 'open') return;
+      if (!c) return;
+      if (isChallengeVotingLocked(c)) {
+        render();
+        showMiniToast('המשחק התחיל — האתגר ננעל להצבעות 🔒');
+        return;
+      }
       c.votes[state.currentUser] = optIdx;
       highlightChallengeId = null;
       saveState();
@@ -1958,7 +1984,12 @@
 
     function submitFreeChallengeVote(chId) {
       const c = state.challenges.find(x => x.id === chId);
-      if (!c || c.status !== 'open') return;
+      if (!c) return;
+      if (isChallengeVotingLocked(c)) {
+        render();
+        showMiniToast('המשחק התחיל — האתגר ננעל להצבעות 🔒');
+        return;
+      }
       const val = (document.getElementById('free_in_' + chId)?.value || '').trim();
       if (!val) { showMiniToast('כתוב תשובה לפני השליחה'); return; }
       c.votes[state.currentUser] = val;
@@ -3664,7 +3695,7 @@
       (state.challenges || []).forEach(c => {
         const ts = c.createdAt ? new Date(c.createdAt).getTime() : 0;
         const myVote = c.votes ? c.votes[me] : undefined;
-        const isUnansweredOpen = c.status === 'open' && (myVote === undefined || myVote === null || myVote === '');
+        const isUnansweredOpen = !isChallengeVotingLocked(c) && (myVote === undefined || myVote === null || myVote === '');
         const newId = 'ch_new_' + c.id;
         const prevNew = prevMap.get(newId);
         items.push({
