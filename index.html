@@ -1330,8 +1330,9 @@
       const myAuto = getUserAutoGuess();
 
       const rounds = [...new Set(state.matches.map(m => m.round))].sort((a, b) => a - b);
+      const activeMatchesAll = state.matches.filter(m => m.status !== 'finished');
       const filteredMatches = state.homeRoundFilter === 'all'
-        ? state.matches
+        ? activeMatchesAll
         : state.matches.filter(m => m.round === state.homeRoundFilter);
 
       const r15Matches = state.matches.filter(m => m.round === 15);
@@ -1409,10 +1410,10 @@
           </section>
         ` : ''}
 
-        <!-- Round Filter Strip (All 84 Upcoming Fixtures across Rounds 15–26) -->
+        <!-- Round Filter Strip -->
         <div class="space-y-2">
           <div class="flex items-center justify-between text-xs px-0.5">
-            <span class="font-extrabold text-sm" style="color:var(--text-main)">כל המשחקים הקרובים (${state.matches.length})</span>
+            <span class="font-extrabold text-sm" style="color:var(--text-main)">כל המשחקים הקרובים (${activeMatchesAll.length})</span>
             <span class="font-bold tabular-nums" style="color:var(--green-text)">
               מחזור 15: ${r15Predicted}/7 · סה״כ: ${totalPredicted}
             </span>
@@ -1420,7 +1421,7 @@
 
           <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 -mx-3.5 px-3.5">
             <button onclick="setHomeRoundFilter('all')" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-extrabold transition" style="${state.homeRoundFilter === 'all' ? 'background:#16A34A;color:#FFFFFF' : 'background:var(--bg-card);border:1px solid var(--border-card);color:var(--text-muted)'}">
-              הכול (${state.matches.length})
+              הכול (${activeMatchesAll.length})
             </button>
             ${rounds.map(r => {
               const rCnt = state.matches.filter(m => m.round === r && m.predictions[state.currentUser]).length;
@@ -1442,6 +1443,16 @@
         if (aDone !== bDone) return aDone ? 1 : -1;
         return aDone ? (b - a) : (a - b);
       });
+
+      if (visibleRounds.length === 0) {
+        html += `
+          <div class="surface-card rounded-2xl p-6 text-center space-y-1.5">
+            <div class="text-2xl">⚽</div>
+            <div class="text-sm font-extrabold" style="color:var(--text-main)">אין משחקים פתוחים כרגע</div>
+            <div class="text-xs" style="color:var(--text-muted)">בחר מחזור למעלה כדי לצפות בכל המשחקים והתוצאות</div>
+          </div>
+        `;
+      }
 
       const matchSortRank = (m) => m.status === 'live' ? 0 : (m.status === 'finished' ? 2 : 1);
 
