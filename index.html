@@ -1436,10 +1436,27 @@
         </div>
       `;
 
-      const visibleRounds = [...new Set(filteredMatches.map(m => m.round))].sort((a, b) => a - b);
+      const visibleRounds = [...new Set(filteredMatches.map(m => m.round))].sort((a, b) => {
+        const aDone = filteredMatches.filter(m => m.round === a).every(m => m.status === 'finished');
+        const bDone = filteredMatches.filter(m => m.round === b).every(m => m.status === 'finished');
+        if (aDone !== bDone) return aDone ? 1 : -1;
+        return aDone ? (b - a) : (a - b);
+      });
+
+      const matchSortRank = (m) => m.status === 'live' ? 0 : (m.status === 'finished' ? 2 : 1);
 
       visibleRounds.forEach(rnd => {
-        const rMatches = filteredMatches.filter(m => m.round === rnd);
+        const rMatches = filteredMatches
+          .filter(m => m.round === rnd)
+          .sort((a, b) => {
+            const ra = matchSortRank(a);
+            const rb = matchSortRank(b);
+            if (ra !== rb) return ra - rb;
+            const ta = new Date(a.kickoffISO).getTime() || 0;
+            const tb = new Date(b.kickoffISO).getTime() || 0;
+            // Live & upcoming: earliest first (today first); Finished: newest first so first played match is last
+            return ra === 2 ? (tb - ta) : (ta - tb);
+          });
         const rDone = rMatches.filter(m => m.predictions[state.currentUser]).length;
         const firstDate = rMatches[0]?.dateLabel.split('·')[0].trim() || '';
 
