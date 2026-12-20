@@ -770,6 +770,7 @@
 
     // Apply deterministic automatic fallback guess for any player who forgot before kickoff!
     function applyAutoGuessesForMatch(match, syncRemote = false) {
+      if (window.IS_LIVE_DEPLOY && !sbConnected) return;
       const created = [];
       state.users.forEach(u => {
         if (match.predictions[u.id]) return;
@@ -791,7 +792,7 @@
           created.push({ user_id: u.id, ...pred });
         }
       });
-      if (syncRemote && created.length && sbClient) {
+      if (syncRemote && created.length && sbClient && sbConnected) {
         created.forEach(item => {
           sbClient.from('match_predictions').upsert({
             match_id: match.id,
@@ -800,7 +801,7 @@
             away_score: item.away,
             is_auto: true,
             updated_at: new Date().toISOString()
-          }).then(() => {}).catch(() => {});
+          }, { onConflict: 'match_id,user_id', ignoreDuplicates: true }).then(() => {}).catch(() => {});
         });
       }
     }
@@ -3662,6 +3663,7 @@
     async function sbSyncPrediction(matchId, userId, home, away, isAuto = false) {
       if (!sbClient) return;
       try {
+        const opts = isAuto ? { onConflict: 'match_id,user_id', ignoreDuplicates: true } : undefined;
         await sbClient.from('match_predictions').upsert({
           match_id: matchId,
           user_id: userId,
@@ -3669,7 +3671,7 @@
           away_score: away,
           is_auto: Boolean(isAuto),
           updated_at: new Date().toISOString()
-        });
+        }, opts);
       } catch (e) { console.warn('sbSyncPrediction err', e); }
     }
 
@@ -4053,6 +4055,7 @@
     }
 
     function checkKickoffAutoGuesses() {
+      if (window.IS_LIVE_DEPLOY && !sbConnected) return;
       const now = getNowMs();
       state.matches.forEach(m => {
         if (m.status === 'upcoming' && !m.tbdTime && m.kickoffISO) {
@@ -4205,6 +4208,7 @@
 
     async function poll365LiveScores(force = false) {
       if (!window.IS_LIVE_DEPLOY) return;
+      if (!sbConnected) return;
       if (!force && !hasActiveMatchWindow()) return;
       try {
         const res = await fetch('https://webws.365scores.com/web/games/allscores/?appTypeId=5&langId=2&timezoneName=Asia/Jerusalem&userCountryId=6&competitions=42');
@@ -4311,6 +4315,7 @@
           recordPlayerPresence(state.currentUser).then(() => hydrateFromSupabase(false));
           checkKickoffAutoGuesses();
           initPushServiceWorker();
+          poll365LiveScores(true);
           poll365TvChannels();
         });
 
@@ -4333,7 +4338,6 @@
             poll365LiveScores(false);
           }
         });
-        poll365LiveScores(true);
         setInterval(() => {
           if (document.visibilityState === 'visible') {
             poll365LiveScores(false);
