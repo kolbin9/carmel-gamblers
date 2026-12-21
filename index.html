@@ -2072,7 +2072,8 @@
             ${bodyHtml}
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 text-xs" style="border-top:1px solid var(--border-card)">
               <span class="tabular-nums" style="color:var(--text-muted)">${showCounts ? `סה״כ ${totalVotes} הימורים (ללא שמות)` : '🔒 ההצבעות מוסתרות עד סגירת האתגר'}</span>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                ${canGradeChallenge(c) && !isResolved ? `<button onclick="openEditChallengeModal('${c.id}')" class="surface-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold">✏️ ערוך אתגר</button>` : ''}
                 ${canGradeChallenge(c) && !isResolved && !isLocked ? `<button onclick="lockChallenge('${c.id}')" class="surface-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold">🔒 נעל</button>` : ''}
                 ${canGradeChallenge(c) ? `<button onclick="openGradeChallengeModal('${c.id}')" class="px-3 py-1.5 rounded-lg text-[11px] font-extrabold" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)">${isResolved ? '✏️ ערוך תוצאה' : '🏆 קבע זוכה / הזן תוצאה'}</button>` : (isResolved ? `<span class="font-bold" style="color:${didIWin ? 'var(--green-text)' : 'var(--text-muted)'}">${didIWin ? 'זכית ב-+1 נק׳!' : 'האתגר הסתיים'}</span>` : '')}
               </div>
@@ -3331,6 +3332,131 @@
       closeModal();
       render();
       triggerChallengePush(newCh);
+    }
+
+    function openEditChallengeModal(chId) {
+      const c = state.challenges.find(x => x.id === chId);
+      if (!c || !canGradeChallenge(c)) return;
+      const escAttr = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const hasVotes = Object.keys(c.votes || {}).length > 0;
+      const baseMatches = hasUnlimitedChallengeAccess()
+        ? state.matches.filter(m => m.status !== 'finished' || m.id === c.matchId)
+        : state.matches.filter(m => (m.status !== 'finished' && canCreateChallengeForMatch(m.id)) || m.id === c.matchId);
+      const rounds = [...new Set(baseMatches.map(m => m.round))].sort((a, b) => a - b);
+      const matchOptionsHtml = rounds.map(r => {
+        const list = baseMatches.filter(m => m.round === r);
+        return `<optgroup label="מחזור ${r}">` + list.map(m => {
+          const lbl = `${TEAMS[m.home].short} · ${TEAMS[m.away].short}`;
+          return `<option value="${m.id}" ${c.matchId === m.id ? 'selected' : ''}>${lbl}</option>`;
+        }).join('') + `</optgroup>`;
+      }).join('');
+
+      const initialOpts = (c.type === 'choice' && Array.isArray(c.options) && c.options.length >= 2)
+        ? c.options
+        : ['', ''];
+      const optRowsHtml = initialOpts.map((opt, idx) => `
+        <div class="ch-opt-row flex items-center gap-2">
+          <span class="ch-opt-num w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-black shrink-0" style="background:var(--amber-soft);color:var(--amber-text)">${idx + 1}</span>
+          <input type="text" value="${escAttr(opt)}" placeholder="${idx === 0 ? 'תשובה 1 (למשל: כן)' : idx === 1 ? 'תשובה 2 (למשל: לא)' : `תשובה ${idx + 1}`}" class="ch-opt-input surface-input flex-1 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none" />
+          <button type="button" onclick="removeChallengeOptRow(this)" class="ch-opt-del ${initialOpts.length > 2 ? 'flex' : 'hidden'} w-8 h-8 rounded-xl items-center justify-center text-xs font-bold shrink-0 transition" style="background:var(--bg-sub);border:1px solid var(--border-sub);color:var(--text-muted)" aria-label="הסר תשובה">✕</button>
+        </div>
+      `).join('');
+
+      openModal(`
+        <div class="p-5 overflow-y-auto">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-base font-extrabold" style="color:var(--text-main)">עריכת אתגר ✏️</h3>
+            <button onclick="closeModal()" class="text-lg" style="color:var(--text-muted)">✕</button>
+          </div>
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">שאלת האתגר</label>
+              <input id="ch-q" type="text" value="${escAttr(c.question)}" class="surface-input w-full rounded-xl px-3.5 py-2.5 text-sm focus:outline-none" />
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">סוג תשובה</label>
+                <select id="ch-type" onchange="toggleChallengeOptsField()" ${hasVotes ? 'disabled' : ''} class="surface-input w-full rounded-xl px-3 py-2.5 text-xs focus:outline-none ${hasVotes ? 'opacity-60 cursor-not-allowed' : ''}">
+                  <option value="choice" ${c.type === 'choice' ? 'selected' : ''}>בחירה מתוך אפשרויות</option>
+                  <option value="free" ${c.type === 'free' ? 'selected' : ''}>תשובה חופשית</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">משחק / קטגוריה</label>
+                <select id="ch-match" class="surface-input w-full rounded-xl px-3 py-2.5 text-xs focus:outline-none">
+                  ${matchOptionsHtml}
+                  ${(hasUnlimitedChallengeAccess() || !c.matchId) ? `<option value="__general__" ${!c.matchId ? 'selected' : ''}>אתגר כללי למחזור</option>` : ''}
+                </select>
+              </div>
+            </div>
+            <div id="ch-opts-wrap" style="display:${c.type === 'choice' ? 'block' : 'none'}">
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="block text-xs font-bold" style="color:var(--text-muted)">תשובות אפשריות</label>
+                <span id="ch-opts-count" class="text-[11px] font-semibold" style="color:var(--text-dim)">${initialOpts.length} תשובות</span>
+              </div>
+              <div id="ch-opts-list" class="space-y-2">
+                ${optRowsHtml}
+              </div>
+              <button type="button" onclick="addChallengeOptRow()" class="mt-2 w-full py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition" style="background:var(--amber-soft);border:1px dashed var(--amber-border);color:var(--amber-text)">
+                <span>＋</span>
+                <span>הוסף תשובה</span>
+              </button>
+            </div>
+            <label class="surface-sub rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer">
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold" style="color:var(--text-main)">הצג כמות מצביעים בזמן שהאתגר פתוח</div>
+                <div class="text-[11px]" style="color:var(--text-muted)">מספרים בלבד ללא שמות · ברירת מחדל: מוסתר</div>
+              </div>
+              <input id="ch-show-counts" type="checkbox" ${c.showVoteCounts ? 'checked' : ''} class="w-4 h-4 accent-[#F59E0B] shrink-0" />
+            </label>
+            ${hasVotes ? `<div class="surface-sub rounded-xl px-3 py-2 text-[11px]" style="color:var(--text-muted)">כבר יש הצבעות באתגר — שינוי ניסוח השאלה או התשובות שומר את ההצבעות הקיימות.</div>` : ''}
+            <button onclick="submitEditChallenge('${c.id}')" class="w-full py-3.5 rounded-xl bg-[#16A34A] text-white text-xs font-black hover:bg-[#15803D] transition">
+              שמור שינויים באתגר ✓
+            </button>
+          </div>
+        </div>
+      `);
+    }
+
+    function submitEditChallenge(chId) {
+      const c = state.challenges.find(x => x.id === chId);
+      if (!c || !canGradeChallenge(c)) return;
+      const q = document.getElementById('ch-q').value.trim();
+      const hasVotes = Object.keys(c.votes || {}).length > 0;
+      const type = hasVotes ? c.type : document.getElementById('ch-type').value;
+      const selVal = document.getElementById('ch-match').value;
+      const showVoteCounts = Boolean(document.getElementById('ch-show-counts')?.checked);
+      const linkedMatch = selVal && selVal !== '__general__' ? state.matches.find(x => x.id === selVal) : null;
+      const matchId = linkedMatch ? linkedMatch.id : null;
+      const tag = linkedMatch ? `${TEAMS[linkedMatch.home].short} · ${TEAMS[linkedMatch.away].short}` : 'אתגר כללי למחזור';
+      const opts = type === 'choice'
+        ? [...document.querySelectorAll('#ch-opts-list .ch-opt-input')].map(el => el.value.trim()).filter(Boolean)
+        : [];
+      if (!q || (type === 'choice' && opts.length < 2)) {
+        showMiniToast('הזן שאלה ולפחות 2 תשובות');
+        return;
+      }
+      c.question = q;
+      c.type = type;
+      c.matchId = matchId;
+      c.tag = tag;
+      c.options = opts;
+      c.showVoteCounts = showVoteCounts;
+      if (type === 'choice' && c.votes) {
+        Object.keys(c.votes).forEach(uid => {
+          if (Number(c.votes[uid]) >= opts.length) {
+            delete c.votes[uid];
+            if (sbClient) {
+              sbClient.from('challenge_bets').delete().eq('challenge_id', c.id).eq('user_id', uid).then(() => {}).catch(() => {});
+            }
+          }
+        });
+      }
+      saveState();
+      sbUpsertChallenge(c, false);
+      closeModal();
+      render();
+      showMiniToast('האתגר עודכן בהצלחה ✓');
     }
 
     function openGradeChallengeModal(chId) {
