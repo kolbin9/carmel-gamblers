@@ -2994,10 +2994,16 @@
       }
 
       const kobiOnlyBtn = state.currentUser === 'kobi' ? `
-        <button onclick="openKobiPeek()" class="w-full mb-3 py-2.5 px-3.5 rounded-xl text-xs font-extrabold flex items-center justify-between transition" style="background:var(--blue-soft);border:1px solid var(--blue-border);color:var(--blue-text)">
-          <span class="flex items-center gap-1.5"><span>👁️</span><span>עמוד צפייה בכל הניחושים (קובי בלבד)</span></span>
-          <span>←</span>
-        </button>
+        <div class="space-y-2 mb-3">
+          <button onclick="openKobiPeek()" class="w-full py-2.5 px-3.5 rounded-xl text-xs font-extrabold flex items-center justify-between transition" style="background:var(--blue-soft);border:1px solid var(--blue-border);color:var(--blue-text)">
+            <span class="flex items-center gap-1.5"><span>👁️</span><span>עמוד צפייה בכל הניחושים (קובי בלבד)</span></span>
+            <span>←</span>
+          </button>
+          <button onclick="openKobiBroadcastModal()" class="w-full py-2.5 px-3.5 rounded-xl text-xs font-extrabold flex items-center justify-between transition" style="background:var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)">
+            <span class="flex items-center gap-1.5"><span>📣</span><span>שליחת התראה מותאמת אישית לכולם (קובי בלבד)</span></span>
+            <span>←</span>
+          </button>
+        </div>
       ` : '';
 
       openModal(`
@@ -3011,6 +3017,186 @@
           ${contentHtml}
         </div>
       `);
+    }
+
+    let broadcastTargets = new Set(['all']);
+
+    function openKobiBroadcastModal(keepDraft = false) {
+      if (state.currentUser !== 'kobi') return;
+      if (!keepDraft) {
+        broadcastTargets = new Set(['all']);
+      }
+      const isAll = broadcastTargets.has('all');
+      const selectedCount = isAll ? state.users.length : broadcastTargets.size;
+      const history = Array.isArray(state.customBroadcasts) ? state.customBroadcasts : [];
+      const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+      const targetChips = `
+        <button type="button" onclick="toggleBroadcastTarget('all')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold transition" style="${isAll ? 'background:#16A34A;color:#FFFFFF' : 'background:var(--bg-card);border:1px solid var(--border-card);color:var(--text-muted)'}">
+          כל החברים (${state.users.length})
+        </button>
+        ${state.users.map(u => {
+          const active = !isAll && broadcastTargets.has(u.id);
+          return `
+            <button type="button" onclick="toggleBroadcastTarget('${u.id}')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition" style="${active ? 'background:#F59E0B;color:#090C10' : 'background:var(--bg-card);border:1px solid var(--border-card);color:var(--text-muted)'}">
+              ${u.name.split(' ')[0]}
+            </button>
+          `;
+        }).join('')}
+      `;
+
+      const historyHtml = history.length ? `
+        <div class="pt-3 mt-3 space-y-2" style="border-top:1px solid var(--border-card)">
+          <div class="text-[11px] font-extrabold" style="color:var(--text-muted)">התראות שנשלחו לאחרונה (${history.length})</div>
+          <div class="space-y-2 max-h-48 overflow-y-auto">
+            ${history.slice(0, 10).map(b => {
+              const targetLbl = (!Array.isArray(b.targets) || b.targets.includes('all'))
+                ? 'לכולם'
+                : b.targets.map(uid => (state.users.find(x => x.id === uid)?.name || uid).split(' ')[0]).join(', ');
+              return `
+                <div class="surface-sub rounded-xl p-2.5 flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-xs font-extrabold truncate" style="color:var(--text-main)">${escHtml(b.title)}</div>
+                    <div class="text-[11px] leading-snug mt-0.5 break-words" style="color:var(--text-body)">${escHtml(b.body)}</div>
+                    <div class="text-[10px] mt-1" style="color:var(--text-muted)">${formatHebDateTime(b.createdAt) || ''} · נשלח ${escHtml(targetLbl)}</div>
+                  </div>
+                  <button type="button" onclick="deleteKobiBroadcast('${b.id}')" class="text-xs px-1.5 py-0.5 rounded-lg shrink-0" style="color:var(--text-muted)" title="מחק מהיסטוריה">✕</button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
+
+      openModal(`
+        <div class="p-5 overflow-y-auto">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2 min-w-0">
+              <button onclick="openAdminPanelModal('perms')" class="surface-btn px-2.5 py-1 rounded-lg text-xs font-extrabold shrink-0">→</button>
+              <h3 class="text-base font-extrabold truncate" style="color:var(--text-main)">📣 שליחת התראה מותאמת אישית</h3>
+            </div>
+            <button onclick="closeModal()" class="text-lg shrink-0" style="color:var(--text-muted)">✕</button>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">כותרת ההתראה</label>
+              <input id="bc-title" type="text" maxlength="80" placeholder="📣 הודעה מהמהמרים מהכרמל" class="surface-input w-full rounded-xl px-3.5 py-2.5 text-sm focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold mb-1" style="color:var(--text-muted)">תוכן ההודעה</label>
+              <textarea id="bc-body" rows="3" maxlength="240" placeholder="כתוב כאן את ההתראה שתקפוץ לכולם..." class="surface-input w-full rounded-xl px-3.5 py-2.5 text-sm focus:outline-none resize-none"></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-bold mb-1.5" style="color:var(--text-muted)">למי לשלוח?</label>
+              <div class="flex flex-wrap gap-1.5">
+                ${targetChips}
+              </div>
+            </div>
+            <button type="button" onclick="sendKobiBroadcast()" class="w-full py-3.5 rounded-xl bg-[#F59E0B] text-[#090C10] text-xs font-black hover:bg-[#FBBF24] transition">
+              ${isAll ? 'שלח התראה עכשיו לכולם 🚀' : `שלח התראה ל-${selectedCount} חברים 🚀`}
+            </button>
+          </div>
+          ${historyHtml}
+        </div>
+      `);
+    }
+
+    function toggleBroadcastTarget(uid) {
+      if (state.currentUser !== 'kobi') return;
+      const curTitle = document.getElementById('bc-title')?.value || '';
+      const curBody = document.getElementById('bc-body')?.value || '';
+      if (uid === 'all') {
+        broadcastTargets = new Set(['all']);
+      } else {
+        broadcastTargets.delete('all');
+        if (broadcastTargets.has(uid)) broadcastTargets.delete(uid);
+        else broadcastTargets.add(uid);
+        if (broadcastTargets.size === 0 || broadcastTargets.size === state.users.length) {
+          broadcastTargets = new Set(['all']);
+        }
+      }
+      openKobiBroadcastModal(true);
+      const tEl = document.getElementById('bc-title');
+      const bEl = document.getElementById('bc-body');
+      if (tEl) tEl.value = curTitle;
+      if (bEl) bEl.value = curBody;
+    }
+
+    async function sendKobiBroadcast() {
+      if (state.currentUser !== 'kobi') return;
+      const rawTitle = (document.getElementById('bc-title')?.value || '').trim();
+      const body = (document.getElementById('bc-body')?.value || '').trim();
+      if (!body) {
+        showMiniToast('כתוב תוכן להתראה לפני השליחה');
+        return;
+      }
+      const title = rawTitle || '📣 הודעה מהמהמרים מהכרמל';
+      const targets = broadcastTargets.has('all') ? ['all'] : [...broadcastTargets];
+      const item = {
+        id: 'bc_' + Date.now(),
+        title,
+        body,
+        targets,
+        createdAt: new Date().toISOString(),
+        sentBy: 'קובי'
+      };
+      const nextList = [item, ...(Array.isArray(state.customBroadcasts) ? state.customBroadcasts : [])].slice(0, 25);
+      state.customBroadcasts = nextList;
+      markBroadcastSeen(item.id);
+      syncNotificationHistory(false);
+      saveState();
+
+      if (sbClient) {
+        try {
+          await sbClient.from('league_settings').upsert({
+            key: 'custom_broadcasts',
+            value: nextList,
+            updated_at: new Date().toISOString()
+          });
+          triggerEdgePushWorker('fast');
+        } catch (e) {
+          console.warn('sendKobiBroadcast err', e);
+        }
+      }
+
+      showPushBanner(item.title, item.body, 'home', null, 'הבנתי');
+      showMiniToast(targets.includes('all') ? 'ההתראה נשלחה לכולם! 🚀' : `ההתראה נשלחה ל-${targets.length} חברים 🚀`);
+      openKobiBroadcastModal(false);
+    }
+
+    async function deleteKobiBroadcast(bcId) {
+      if (state.currentUser !== 'kobi') return;
+      const nextList = (Array.isArray(state.customBroadcasts) ? state.customBroadcasts : []).filter(b => b.id !== bcId);
+      state.customBroadcasts = nextList;
+      syncNotificationHistory(false);
+      saveState();
+      if (sbClient) {
+        try {
+          await sbClient.from('league_settings').upsert({
+            key: 'custom_broadcasts',
+            value: nextList,
+            updated_at: new Date().toISOString()
+          });
+        } catch (e) {}
+      }
+      openKobiBroadcastModal(true);
+    }
+
+    function getSeenBroadcastIds() {
+      try {
+        const raw = localStorage.getItem('carmel_seen_broadcasts');
+        const arr = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(arr) ? arr : []);
+      } catch (e) { return new Set(); }
+    }
+
+    function markBroadcastSeen(bcId) {
+      try {
+        const s = getSeenBroadcastIds();
+        s.add(bcId);
+        localStorage.setItem('carmel_seen_broadcasts', JSON.stringify([...s].slice(-50)));
+      } catch (e) {}
     }
 
     let grantsDraftUid = null;
@@ -4031,6 +4217,24 @@
         });
       });
 
+      (state.customBroadcasts || []).forEach(b => {
+        if (!b || !b.id) return;
+        const targets = Array.isArray(b.targets) ? b.targets : ['all'];
+        if (!targets.includes('all') && !targets.includes(me)) return;
+        const bcNotifId = 'bc_' + b.id;
+        const prevBc = prevMap.get(bcNotifId);
+        items.push({
+          id: bcNotifId,
+          type: 'broadcast',
+          title: b.title || '📣 הודעה מהמהמרים מהכרמל',
+          body: b.body || '',
+          time: formatHebDateTime(b.createdAt) || '',
+          ts: b.createdAt ? new Date(b.createdAt).getTime() : 0,
+          read: prevBc ? prevBc.read : !isRealtimeUpdate,
+          targetView: 'home'
+        });
+      });
+
       items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
       state.notifications = items.slice(0, 40);
     }
@@ -4165,6 +4369,25 @@
             state.challengeGrants = grantsRow.value;
           } else {
             state.challengeGrants = {};
+          }
+          const bcRow = settingsRes.data.find(s => s.key === 'custom_broadcasts');
+          if (bcRow && Array.isArray(bcRow.value)) {
+            state.customBroadcasts = bcRow.value;
+            const seen = getSeenBroadcastIds();
+            const nowMs = Date.now();
+            const fresh = bcRow.value.find(b => {
+              if (!b || !b.id || seen.has(b.id)) return false;
+              const ageMs = nowMs - (b.createdAt ? new Date(b.createdAt).getTime() : 0);
+              if (ageMs < -60000 || ageMs > 24 * 3600 * 1000) return false;
+              const targets = Array.isArray(b.targets) ? b.targets : ['all'];
+              return targets.includes('all') || targets.includes(state.currentUser);
+            });
+            if (fresh) {
+              markBroadcastSeen(fresh.id);
+              showPushBanner(fresh.title || '📣 הודעה מהמהמרים מהכרמל', fresh.body || '', 'home', null, 'הבנתי');
+            }
+          } else {
+            state.customBroadcasts = [];
           }
         }
 
