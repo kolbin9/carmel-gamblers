@@ -668,6 +668,21 @@ async function runWorker(mode: 'fast' | 'cron') {
     }
   }
 
+  // 5. Custom admin broadcasts (Kobi-only)
+  const customBroadcasts = Array.isArray(settingsMap.custom_broadcasts) ? settingsMap.custom_broadcasts : [];
+  for (const b of customBroadcasts) {
+    if (!b || !b.id || !b.body) continue;
+    const ageMs = nowMs - (b.createdAt ? new Date(b.createdAt).getTime() : 0);
+    if (ageMs < -60000 || ageMs > 24 * 3600 * 1000) continue;
+    const targets: string[] = Array.isArray(b.targets) && b.targets.length ? b.targets : ['all'];
+    const title = String(b.title || '📣 הודעה מהמהמרים מהכרמל');
+    const body = String(b.body);
+    for (const p of players) {
+      if (!targets.includes('all') && !targets.includes(p.id)) continue;
+      await notifyPlayer(p, `bc_${b.id}_${p.id}`, title, body, `bc-${b.id}`, false);
+    }
+  }
+
   for (const [uid, staleSet] of Object.entries(staleEndpointsByUser)) {
     const pl = players.find((x: any) => x.id === uid);
     if (!pl) continue;
