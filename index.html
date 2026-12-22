@@ -2604,7 +2604,7 @@
           const deltaTxt = lv.deltaPts > 0 ? `+${lv.deltaPts}` : '0';
           livePillHtml = `
             <div class="mt-0.5 flex items-center gap-1.5">
-              <button onclick="selectFriendMatch('${lv.matchId}'); setTab('friends')" class="shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums shadow-sm leading-none" style="${pillColors}">
+              <button onclick="event.stopPropagation(); selectFriendMatch('${lv.matchId}'); setTab('friends')" class="shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums shadow-sm leading-none" style="${pillColors}">
                 <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
                 <span dir="ltr">${lv.myGoals}-${lv.oppGoals}</span>
                 <span class="opacity-95 text-[9px]" dir="ltr">${deltaTxt}</span>
@@ -2621,7 +2621,7 @@
         const gdColor = r.gdNum > 0 ? 'var(--green-text)' : (r.gdNum < 0 ? 'var(--red-text)' : 'var(--text-muted)');
 
         return `
-          <div class="grid grid-cols-[28px_1fr_26px_42px_32px_34px] items-center gap-1.5 px-3 py-2 last:border-b-0" style="${rowStyle}">
+          <div onclick="openTeamFixturesModal('${r.team}')" role="button" tabindex="0" class="grid grid-cols-[28px_1fr_26px_42px_32px_34px] items-center gap-1.5 px-3 py-2 last:border-b-0 cursor-pointer active:opacity-75 transition" style="${rowStyle}">
             <div class="text-center">
               <div class="text-xs font-black tabular-nums leading-none" style="color:${posColor}">${r.pos}</div>
               ${posArrow}
@@ -2652,8 +2652,8 @@
               <h2 class="text-sm font-extrabold" style="color:var(--text-main)">טבלת ליגת העל 2026/27</h2>
               <p class="text-[11px] truncate" style="color:var(--text-muted)">
                 ${liveCount > 0
-                  ? 'מתעדכנת בזמן אמת לפי תוצאות המשחקים החיים (+3/+1/0)'
-                  : `מתעדכנת אוטומטית אחרי כל משחק · עד מחזור ${maxPlayed}${finishedCount ? ` (${finishedCount} הסתיימו)` : ''}`
+                  ? 'מתעדכנת בזמן אמת · לחץ על קבוצה ל-5 המשחקים הקרובים'
+                  : `עד מחזור ${maxPlayed} · לחץ על קבוצה ל-5 המשחקים הקרובים`
                 }
               </p>
             </div>
@@ -2670,6 +2670,81 @@
           </div>
         </section>
       `;
+    }
+
+    function openTeamFixturesModal(teamId) {
+      const team = TEAMS[teamId];
+      if (!team) return;
+      const { rows: tableRows } = computeLiveLeagueTable();
+      const myRow = tableRows.find(r => r.team === teamId);
+      const posMap = Object.fromEntries(tableRows.map(r => [r.team, r.pos]));
+
+      const upcoming = state.matches
+        .filter(m => (m.home === teamId || m.away === teamId) && m.status !== 'finished')
+        .sort((a, b) => (a.round - b.round) || ((new Date(a.kickoffISO).getTime() || 0) - (new Date(b.kickoffISO).getTime() || 0)))
+        .slice(0, 5);
+
+      const listHtml = upcoming.length ? upcoming.map(m => {
+        const isHome = m.home === teamId;
+        const oppId = isHome ? m.away : m.home;
+        const opp = TEAMS[oppId];
+        const oppPos = posMap[oppId];
+        const isLive = m.status === 'live';
+        const myPred = m.predictions ? m.predictions[state.currentUser] : null;
+        const venueBadge = isHome
+          ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold shrink-0" style="background:var(--green-soft);color:var(--green-text);border:1px solid var(--green-border)">בית</span>`
+          : `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold shrink-0" style="background:var(--amber-soft);color:var(--amber-text);border:1px solid var(--amber-border)">חוץ</span>`;
+
+        const rightInfo = isLive && m.result
+          ? `<span class="px-2 py-0.5 rounded-md bg-[#DC2626] text-white text-[10px] font-black tabular-nums shrink-0" dir="ltr">LIVE ${m.result.away}:${m.result.home}</span>`
+          : (myPred
+            ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold tabular-nums shrink-0" style="background:var(--green-soft);color:var(--green-text)" dir="ltr">${myPred.away}:${myPred.home} ✓</span>`
+            : `<span class="text-[10px] font-bold shrink-0" style="color:var(--text-muted)">נחש ←</span>`);
+
+        return `
+          <button onclick="closeModal(); setHomeRoundFilter(${m.round}); setTab('home')" class="w-full text-right surface-sub rounded-xl p-3 flex items-center justify-between gap-2.5 transition active:opacity-75">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${teamCrest(oppId, 30)}
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-extrabold truncate" style="color:var(--text-main)">${opp ? opp.name : oppId}</span>
+                  ${oppPos ? `<span class="text-[10px] font-bold tabular-nums shrink-0" style="color:var(--text-muted)">(#${oppPos})</span>` : ''}
+                  ${venueBadge}
+                </div>
+                <div class="text-[11px] mt-0.5 truncate" style="color:var(--text-muted)">
+                  מחזור ${m.round} · ${m.dateLabel || ''}${m.tbdTime ? ' (שעה טרם נקבעה)' : ''}
+                </div>
+              </div>
+            </div>
+            ${rightInfo}
+          </button>
+        `;
+      }).join('') : `
+        <div class="surface-sub rounded-xl p-5 text-center text-xs" style="color:var(--text-muted)">
+          אין משחקים קרובים רשומים כרגע לקבוצה זו
+        </div>
+      `;
+
+      openModal(`
+        <div class="p-5 overflow-y-auto">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${teamCrest(teamId, 36)}
+              <div class="min-w-0">
+                <h3 class="text-base font-extrabold truncate" style="color:var(--text-main)">${team.name}</h3>
+                <p class="text-[11px]" style="color:var(--text-muted)">
+                  ${myRow ? `מקום #${myRow.pos} · ${myRow.pts} נק׳ · ` : ''}5 המשחקים הקרובים בליגה
+                </p>
+              </div>
+            </div>
+            <button onclick="closeModal()" class="text-lg shrink-0" style="color:var(--text-muted)">✕</button>
+          </div>
+          <div class="space-y-2">
+            ${listHtml}
+          </div>
+          <button onclick="closeModal()" class="w-full mt-4 py-3 rounded-xl bg-[#16A34A] text-white text-xs font-extrabold">סגור</button>
+        </div>
+      `);
     }
 
     // =========================================================================
