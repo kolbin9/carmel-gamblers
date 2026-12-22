@@ -1025,6 +1025,9 @@
       if (!keepChFilter) {
         challengeFilterMatchId = null;
       }
+      if (state.activeView === 'friends' && view !== 'friends') {
+        friendsViewingPast = false;
+      }
       state.activeView = view;
       saveState();
       render();
@@ -2178,22 +2181,72 @@
     }
 
     // ---------------- TAB 2: ניחושי החבר׳ה ----------------
+    let friendsViewingPast = false;
+
+    function getFriendsRoundBuckets() {
+      const allRounds = [...new Set(state.matches.map(m => m.round))].sort((a, b) => a - b);
+      const isFinishedRound = (r) => {
+        const ms = state.matches.filter(m => m.round === r);
+        return ms.length > 0 && ms.every(m => m.status === 'finished');
+      };
+      const finishedRounds = allRounds.filter(isFinishedRound);
+      const activeRounds = allRounds.filter(r => !isFinishedRound(r));
+      return { allRounds, finishedRounds, activeRounds, isFinishedRound };
+    }
+
     function renderFriendsTab() {
-      const rounds = [...new Set(state.matches.map(m => m.round))].sort((a, b) => a - b);
+      const { allRounds, finishedRounds, activeRounds } = getFriendsRoundBuckets();
+      if (friendsViewingPast && !finishedRounds.length) {
+        friendsViewingPast = false;
+      }
+      if (!friendsViewingPast) {
+        const defaultRound = activeRounds[0] || allRounds[allRounds.length - 1];
+        if (activeRounds.length && !activeRounds.includes(state.friendsRoundFilter)) {
+          state.friendsRoundFilter = defaultRound;
+        }
+      } else {
+        if (!finishedRounds.includes(state.friendsRoundFilter)) {
+          state.friendsRoundFilter = finishedRounds[finishedRounds.length - 1];
+        }
+      }
+
       const rawMatches = state.matches.filter(m => m.round === state.friendsRoundFilter);
-      // Prioritize live matches first, then finished, then upcoming
-      const statusWeight = s => s === 'live' ? 0 : s === 'finished' ? 1 : 2;
-      const rMatches = [...rawMatches].sort((a, b) => statusWeight(a.status) - statusWeight(b.status));
+      // Prioritize live matches first, then upcoming (earliest first), then finished
+      const statusWeight = s => s === 'live' ? 0 : s === 'upcoming' ? 1 : 2;
+      const rMatches = [...rawMatches].sort((a, b) => {
+        const dw = statusWeight(a.status) - statusWeight(b.status);
+        if (dw !== 0) return dw;
+        return (new Date(a.kickoffISO).getTime() || 0) - (new Date(b.kickoffISO).getTime() || 0);
+      });
 
       let match = rMatches.find(m => m.id === state.selectedFriendMatchId) || rMatches[0] || state.matches[0];
       state.selectedFriendMatchId = match.id;
       const hasKickedOff = match.status === 'live' || match.status === 'finished';
 
-      const roundChips = rounds.map(r => `
-        <button onclick="setFriendsRound(${r})" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition" style="${state.friendsRoundFilter === r ? 'background:#16A34A;color:#FFFFFF' : 'background:var(--bg-card);border:1px solid var(--border-card);color:var(--text-muted)'}">
-          מחזור ${r}
-        </button>
-      `).join('');
+      let roundChips = '';
+      if (!friendsViewingPast) {
+        const pastBtn = finishedRounds.length ? `
+          <button onclick="openFriendsPastRounds()" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition flex items-center gap-1" style="background:var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)">
+            <span>📜</span><span>מחזורים קודמים (${finishedRounds.length})</span>
+          </button>
+        ` : '';
+        roundChips = pastBtn + activeRounds.map(r => `
+          <button onclick="setFriendsRound(${r})" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition" style="${state.friendsRoundFilter === r ? 'background:#16A34A;color:#FFFFFF' : 'background:var(--bg-card);border:1px solid var(--border-card);color:var(--text-muted)'}">
+            מחזור ${r}
+          </button>
+        `).join('');
+      } else {
+        const backBtn = activeRounds.length ? `
+          <button onclick="closeFriendsPastRounds()" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition flex items-center gap-1" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)">
+            <span>→</span><span>למחזורים הקרובים</span>
+          </button>
+        ` : '';
+        roundChips = backBtn + [...finishedRounds].reverse().map(r => `
+          <button onclick="setFriendsRound(${r})" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition" style="${state.friendsRoundFilter === r ? 'background:#16A34A;color:#FFFFFF' : 'background:var(--bg-card);border:1px solid var(--border-card);color:var(--text-muted)'}">
+            מחזור ${r}
+          </button>
+        `).join('');
+      }
 
       // Hero stage match carousel (selected match gets big stage; neighbors sit cleanly beside it)
       const stageCards = rMatches.map(m => {
@@ -2385,6 +2438,29 @@
       `;
     }
 
+    function openFriendsPastRounds() {
+      const { finishedRounds } = getFriendsRoundBuckets();
+      if (!finishedRounds.length) return;
+      friendsViewingPast = true;
+      const latestPast = finishedRounds[finishedRounds.length - 1];
+      state.friendsRoundFilter = latestPast;
+      const first = state.matches.find(m => m.round === latestPast);
+      if (first) state.selectedFriendMatchId = first.id;
+      saveState();
+      render();
+    }
+
+    function closeFriendsPastRounds() {
+      const { activeRounds, allRounds } = getFriendsRoundBuckets();
+      friendsViewingPast = false;
+      const nextRound = activeRounds[0] || allRounds[allRounds.length - 1];
+      state.friendsRoundFilter = nextRound;
+      const first = state.matches.find(m => m.round === nextRound);
+      if (first) state.selectedFriendMatchId = first.id;
+      saveState();
+      render();
+    }
+
     function setFriendsRound(r) {
       state.friendsRoundFilter = r;
       const first = state.matches.find(m => m.round === r);
@@ -2395,7 +2471,11 @@
 
     function selectFriendMatch(id) {
       const m = state.matches.find(x => x.id === id);
-      if (m) state.friendsRoundFilter = m.round;
+      if (m) {
+        const { isFinishedRound } = getFriendsRoundBuckets();
+        friendsViewingPast = isFinishedRound(m.round);
+        state.friendsRoundFilter = m.round;
+      }
       state.selectedFriendMatchId = id;
       saveState();
       render();
