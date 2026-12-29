@@ -672,8 +672,11 @@ async function runWorker(mode: 'fast' | 'cron') {
   const customBroadcasts = Array.isArray(settingsMap.custom_broadcasts) ? settingsMap.custom_broadcasts : [];
   for (const b of customBroadcasts) {
     if (!b || !b.id || !b.body) continue;
-    const ageMs = nowMs - (b.createdAt ? new Date(b.createdAt).getTime() : 0);
-    if (ageMs < -60000 || ageMs > 24 * 3600 * 1000) continue;
+    const deliverMs = b.scheduledFor
+      ? new Date(b.scheduledFor).getTime()
+      : (b.createdAt ? new Date(b.createdAt).getTime() : 0);
+    if (!deliverMs || nowMs < deliverMs - 1500) continue;
+    if (nowMs - deliverMs > 24 * 3600 * 1000) continue;
     const targets: string[] = Array.isArray(b.targets) && b.targets.length ? b.targets : ['all'];
     const title = String(b.title || '📣 הודעה מהמהמרים מהכרמל');
     const body = String(b.body);
@@ -711,13 +714,19 @@ Deno.serve(async (req: Request) => {
   }
   try {
     let mode: 'fast' | 'cron' = 'cron';
+    let delaySec = 0;
     if (req.method === 'POST') {
       try {
         const body = await req.json();
         if (body && body.mode === 'fast') mode = 'fast';
+        const d = Number(body && body.delaySec);
+        if (Number.isFinite(d) && d > 0 && d <= 65) delaySec = d;
       } catch {
         // empty body defaults to cron
       }
+    }
+    if (delaySec > 0) {
+      await new Promise((r) => setTimeout(r, delaySec * 1000));
     }
     const result = await runWorker(mode);
     return new Response(JSON.stringify(result), {
