@@ -3208,12 +3208,18 @@
               const targetLbl = (!Array.isArray(b.targets) || b.targets.includes('all'))
                 ? 'לכולם'
                 : b.targets.map(uid => (state.users.find(x => x.id === uid)?.name || uid).split(' ')[0]).join(', ');
+              const schedMs = b.scheduledFor ? new Date(b.scheduledFor).getTime() : 0;
+              const isPendingSched = schedMs > Date.now();
+              const secsLeft = isPendingSched ? Math.max(1, Math.ceil((schedMs - Date.now()) / 1000)) : 0;
               return `
                 <div class="surface-sub rounded-xl p-2.5 flex items-start justify-between gap-2">
                   <div class="min-w-0">
-                    <div class="text-xs font-extrabold truncate" style="color:var(--text-main)">${escHtml(b.title)}</div>
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-xs font-extrabold truncate" style="color:var(--text-main)">${escHtml(b.title)}</span>
+                      ${isPendingSched ? `<span class="px-1.5 py-0.5 rounded-md text-[9px] font-black shrink-0" style="background:var(--blue-soft);color:var(--blue-text)">⏱️ בעוד ${secsLeft} שנ׳</span>` : ''}
+                    </div>
                     <div class="text-[11px] leading-snug mt-0.5 break-words" style="color:var(--text-body)">${escHtml(b.body)}</div>
-                    <div class="text-[10px] mt-1" style="color:var(--text-muted)">${formatHebDateTime(b.createdAt) || ''} · נשלח ${escHtml(targetLbl)}</div>
+                    <div class="text-[10px] mt-1" style="color:var(--text-muted)">${formatHebDateTime(b.scheduledFor || b.createdAt) || ''} · ${isPendingSched ? 'מתוזמן' : 'נשלח'} ${escHtml(targetLbl)}</div>
                   </div>
                   <button type="button" onclick="deleteKobiBroadcast('${b.id}')" class="text-xs px-1.5 py-0.5 rounded-lg shrink-0" style="color:var(--text-muted)" title="מחק מהיסטוריה">✕</button>
                 </div>
@@ -3248,9 +3254,14 @@
                 ${targetChips}
               </div>
             </div>
-            <button type="button" onclick="sendKobiBroadcast()" class="w-full py-3.5 rounded-xl bg-[#F59E0B] text-[#090C10] text-xs font-black hover:bg-[#FBBF24] transition">
-              ${isAll ? 'שלח התראה עכשיו לכולם 🚀' : `שלח התראה ל-${selectedCount} חברים 🚀`}
-            </button>
+            <div class="space-y-2">
+              <button type="button" onclick="sendKobiBroadcast(0)" class="w-full py-3.5 rounded-xl bg-[#F59E0B] text-[#090C10] text-xs font-black hover:bg-[#FBBF24] transition">
+                ${isAll ? 'שלח התראה עכשיו לכולם 🚀' : `שלח התראה עכשיו ל-${selectedCount} חברים 🚀`}
+              </button>
+              <button type="button" onclick="sendKobiBroadcast(60)" class="w-full py-2.5 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5" style="background:var(--blue-soft);border:1px solid var(--blue-border);color:var(--blue-text)">
+                <span>⏱️</span><span>${isAll ? 'שלח מתוזמן בעוד דקה לכולם' : `שלח מתוזמן בעוד דקה ל-${selectedCount} חברים`}</span>
+              </button>
+            </div>
           </div>
           ${historyHtml}
         </div>
@@ -3278,7 +3289,7 @@
       if (bEl) bEl.value = curBody;
     }
 
-    async function sendKobiBroadcast() {
+    async function sendKobiBroadcast(delaySec = 0) {
       if (state.currentUser !== 'kobi') return;
       const rawTitle = (document.getElementById('bc-title')?.value || '').trim();
       const body = (document.getElementById('bc-body')?.value || '').trim();
@@ -3288,17 +3299,20 @@
       }
       const title = rawTitle || '📣 הודעה מהמהמרים מהכרמל';
       const targets = broadcastTargets.has('all') ? ['all'] : [...broadcastTargets];
+      const nowMs = Date.now();
+      const isDelayed = delaySec > 0;
       const item = {
-        id: 'bc_' + Date.now(),
+        id: 'bc_' + nowMs,
         title,
         body,
         targets,
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(nowMs).toISOString(),
+        ...(isDelayed ? { scheduledFor: new Date(nowMs + delaySec * 1000).toISOString() } : {}),
         sentBy: 'קובי'
       };
       const nextList = [item, ...(Array.isArray(state.customBroadcasts) ? state.customBroadcasts : [])].slice(0, 25);
       state.customBroadcasts = nextList;
-      markBroadcastSeen(item.id);
+      if (!isDelayed) markBroadcastSeen(item.id);
       syncNotificationHistory(false);
       saveState();
 
@@ -3309,14 +3323,22 @@
             value: nextList,
             updated_at: new Date().toISOString()
           });
-          triggerEdgePushWorker('fast');
+          triggerEdgePushWorker('fast', isDelayed ? delaySec : 0);
         } catch (e) {
           console.warn('sendKobiBroadcast err', e);
         }
       }
 
-      showPushBanner(item.title, item.body, 'home', null, 'הבנתי');
-      showMiniToast(targets.includes('all') ? 'ההתראה נשלחה לכולם! 🚀' : `ההתראה נשלחה ל-${targets.length} חברים 🚀`);
+      if (isDelayed) {
+        setTimeout(() => {
+          triggerEdgePushWorker('fast', 0);
+          checkDueBroadcasts();
+        }, delaySec * 1000 + 800);
+        showMiniToast('⏱️ ההתראה תוזמנה ותישלח בעוד דקה!');
+      } else {
+        showPushBanner(item.title, item.body, 'home', null, 'הבנתי');
+        showMiniToast(targets.includes('all') ? 'ההתראה נשלחה לכולם! 🚀' : `ההתראה נשלחה ל-${targets.length} חברים 🚀`);
+      }
       openKobiBroadcastModal(false);
     }
 
@@ -3352,6 +3374,42 @@
         s.add(bcId);
         localStorage.setItem('carmel_seen_broadcasts', JSON.stringify([...s].slice(-50)));
       } catch (e) {}
+    }
+
+    const scheduledBroadcastTimers = new Set();
+    function checkDueBroadcasts() {
+      const list = Array.isArray(state.customBroadcasts) ? state.customBroadcasts : [];
+      const seen = getSeenBroadcastIds();
+      const nowMs = Date.now();
+      let popped = false;
+      for (const b of list) {
+        if (!b || !b.id || seen.has(b.id)) continue;
+        const targets = Array.isArray(b.targets) ? b.targets : ['all'];
+        if (!targets.includes('all') && !targets.includes(state.currentUser)) continue;
+        const deliverMs = b.scheduledFor ? new Date(b.scheduledFor).getTime() : (b.createdAt ? new Date(b.createdAt).getTime() : 0);
+        if (!deliverMs) continue;
+        if (deliverMs > nowMs) {
+          const waitMs = deliverMs - nowMs;
+          if (waitMs <= 10 * 60 * 1000 && !scheduledBroadcastTimers.has(b.id)) {
+            scheduledBroadcastTimers.add(b.id);
+            setTimeout(() => {
+              scheduledBroadcastTimers.delete(b.id);
+              checkDueBroadcasts();
+            }, waitMs + 300);
+          }
+          continue;
+        }
+        if (nowMs - deliverMs > 24 * 3600 * 1000) continue;
+        markBroadcastSeen(b.id);
+        if (!popped) {
+          popped = true;
+          showPushBanner(b.title || '📣 הודעה מהמהמרים מהכרמל', b.body || '', 'home', null, 'הבנתי');
+        }
+      }
+      if (popped) {
+        syncNotificationHistory(true);
+        updateHeaderChrome();
+      }
     }
 
     let grantsDraftUid = null;
@@ -4188,13 +4246,14 @@
       } catch (e) { console.warn('sbSyncSeasonAwards err', e); }
     }
 
-    function triggerEdgePushWorker(mode = 'fast') {
+    function triggerEdgePushWorker(mode = 'fast', delaySec = 0) {
       if (!window.IS_LIVE_DEPLOY || !SB_URL) return;
       try {
+        const bodyObj = delaySec > 0 ? { mode, delaySec } : { mode };
         fetch(`${SB_URL}/functions/v1/push-worker`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': SB_KEY },
-          body: JSON.stringify({ mode }),
+          body: JSON.stringify(bodyObj),
           keepalive: true
         }).catch(() => {});
       } catch (e) {}
@@ -4372,10 +4431,13 @@
         });
       });
 
+      const nowMsBc = Date.now();
       (state.customBroadcasts || []).forEach(b => {
         if (!b || !b.id) return;
         const targets = Array.isArray(b.targets) ? b.targets : ['all'];
         if (!targets.includes('all') && !targets.includes(me)) return;
+        const deliverMs = b.scheduledFor ? new Date(b.scheduledFor).getTime() : (b.createdAt ? new Date(b.createdAt).getTime() : 0);
+        if (deliverMs > nowMsBc) return;
         const bcNotifId = 'bc_' + b.id;
         const prevBc = prevMap.get(bcNotifId);
         items.push({
@@ -4383,8 +4445,8 @@
           type: 'broadcast',
           title: b.title || '📣 הודעה מהמהמרים מהכרמל',
           body: b.body || '',
-          time: formatHebDateTime(b.createdAt) || '',
-          ts: b.createdAt ? new Date(b.createdAt).getTime() : 0,
+          time: formatHebDateTime(b.scheduledFor || b.createdAt) || '',
+          ts: deliverMs,
           read: prevBc ? prevBc.read : !isRealtimeUpdate,
           targetView: 'home'
         });
@@ -4528,19 +4590,7 @@
           const bcRow = settingsRes.data.find(s => s.key === 'custom_broadcasts');
           if (bcRow && Array.isArray(bcRow.value)) {
             state.customBroadcasts = bcRow.value;
-            const seen = getSeenBroadcastIds();
-            const nowMs = Date.now();
-            const fresh = bcRow.value.find(b => {
-              if (!b || !b.id || seen.has(b.id)) return false;
-              const ageMs = nowMs - (b.createdAt ? new Date(b.createdAt).getTime() : 0);
-              if (ageMs < -60000 || ageMs > 24 * 3600 * 1000) return false;
-              const targets = Array.isArray(b.targets) ? b.targets : ['all'];
-              return targets.includes('all') || targets.includes(state.currentUser);
-            });
-            if (fresh) {
-              markBroadcastSeen(fresh.id);
-              showPushBanner(fresh.title || '📣 הודעה מהמהמרים מהכרמל', fresh.body || '', 'home', null, 'הבנתי');
-            }
+            checkDueBroadcasts();
           } else {
             state.customBroadcasts = [];
           }
