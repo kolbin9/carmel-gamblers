@@ -368,11 +368,14 @@ async function syncWinnerOddsAndLiveScores(players: any[], predMap: any, existin
 
     const sg = Number(g.statusGroup);
     const prevOv = existingOverrides[fix.id] || {};
-    const desiredStatus = sg === 3 ? 'live' : sg === 4 ? 'finished' : 'upcoming';
-    const hScore = (sg === 3 || sg === 4) && g.homeCompetitor?.score >= 0 ? Math.round(g.homeCompetitor.score) : null;
-    const aScore = (sg === 3 || sg === 4) && g.awayCompetitor?.score >= 0 ? Math.round(g.awayCompetitor.score) : null;
-    const minute = sg === 3 ? (g.gameTimeDisplay || g.statusText || 'חי') : null;
     const kickoffIso = g.startTime || null;
+    const koMs = (kickoffIso || prevOv.kickoff_iso || fix.kickoffISO) ? new Date(kickoffIso || prevOv.kickoff_iso || fix.kickoffISO).getTime() : 0;
+    const validScores = g.homeCompetitor?.score >= 0 && g.awayCompetitor?.score >= 0;
+    const canBeFinished = sg === 4 && validScores && (koMs === 0 || (Date.now() - koMs >= 90 * 60 * 1000));
+    const desiredStatus = sg === 3 ? 'live' : canBeFinished ? 'finished' : 'upcoming';
+    const hScore = (desiredStatus === 'live' || desiredStatus === 'finished') && g.homeCompetitor?.score >= 0 ? Math.round(g.homeCompetitor.score) : null;
+    const aScore = (desiredStatus === 'live' || desiredStatus === 'finished') && g.awayCompetitor?.score >= 0 ? Math.round(g.awayCompetitor.score) : null;
+    const minute = desiredStatus === 'live' ? (g.gameTimeDisplay || g.statusText || 'חי') : null;
     const dateLabel = kickoffIso && fix.tbdTime ? formatHebrewKickoffLabel(kickoffIso) : null;
 
     const needsOvUpdate =
@@ -652,6 +655,8 @@ async function runWorker(mode: 'fast' | 'cron') {
   // 4. Finished match results
   for (const m of matches) {
     if (m.status !== 'finished' || m.home_score === null || m.away_score === null) continue;
+    const koMs = m.kickoffISO ? new Date(m.kickoffISO).getTime() : 0;
+    if (koMs > 0 && nowMs - koMs < 90 * 60 * 1000) continue;
     const scoreTxt = `${TEAM_NAMES[m.home]} ${m.home_score}:${m.away_score} ${TEAM_NAMES[m.away]}`;
     for (const p of players) {
       const prefs = p.notif_prefs || {};
