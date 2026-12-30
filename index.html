@@ -4780,15 +4780,20 @@
           const m = state.matches.find(x => x.round === rnd && x.home === hId && x.away === aId);
           if (!m) continue;
 
-          const sg = Number(g.statusGroup); // 3=live, 4=finished
+          const sg = Number(g.statusGroup); // 3=live, 4=finished (or suspended/postponed!)
           if (sg !== 3 && sg !== 4) continue;
+          const stTxt = `${g.statusText || ''} ${g.shortStatusText || ''}`;
+          const isSuspended = /מושהה|הופסק|עצור|suspend|interrupt|delay/i.test(stTxt);
+          const isPostponed = /נדחה|בוטל|postpon|cancel|abandon/i.test(stTxt);
+          const hasFinishedLabel = /הסתיים|סיום|הארכה|פנדלים|final|\bft\b|\baet\b|\bpen\b/i.test(stTxt);
+          const validScores = g.homeCompetitor.score >= 0 && g.awayCompetitor.score >= 0;
           const koMs = (g.startTime || m.kickoffISO) ? new Date(g.startTime || m.kickoffISO).getTime() : 0;
-          const tooEarlyToFinish = sg === 4 && koMs > 0 && (Date.now() - koMs < 90 * 60 * 1000);
-          if (sg === 4 && (tooEarlyToFinish || g.homeCompetitor.score < 0 || g.awayCompetitor.score < 0)) continue;
-          const newStatus = sg === 3 ? 'live' : 'finished';
+          const trulyFinished = sg === 4 && validScores && !isSuspended && !isPostponed && hasFinishedLabel && (koMs === 0 || Date.now() - koMs >= 90 * 60 * 1000);
+          if (sg === 4 && !trulyFinished && !(isSuspended && validScores)) continue;
+          const newStatus = (sg === 3 || (sg === 4 && isSuspended)) ? 'live' : 'finished';
           const newHome = g.homeCompetitor.score >= 0 ? Math.round(g.homeCompetitor.score) : 0;
           const newAway = g.awayCompetitor.score >= 0 ? Math.round(g.awayCompetitor.score) : 0;
-          const newMin = sg === 3 ? (g.gameTimeDisplay || g.statusText || 'חי') : null;
+          const newMin = newStatus === 'live' ? (isSuspended ? 'מושהה' : (g.gameTimeDisplay || g.statusText || 'חי')) : null;
 
           const diffStatus = m.status !== newStatus;
           const diffScore = !m.result || m.result.home !== newHome || m.result.away !== newAway;
