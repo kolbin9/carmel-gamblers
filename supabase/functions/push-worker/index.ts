@@ -370,12 +370,16 @@ async function syncWinnerOddsAndLiveScores(players: any[], predMap: any, existin
     const prevOv = existingOverrides[fix.id] || {};
     const kickoffIso = g.startTime || null;
     const koMs = (kickoffIso || prevOv.kickoff_iso || fix.kickoffISO) ? new Date(kickoffIso || prevOv.kickoff_iso || fix.kickoffISO).getTime() : 0;
+    const stTxt = `${g.statusText || ''} ${g.shortStatusText || ''}`;
+    const isSuspended = /מושהה|הופסק|עצור|suspend|interrupt|delay/i.test(stTxt);
+    const isPostponed = /נדחה|בוטל|postpon|cancel|abandon/i.test(stTxt);
+    const hasFinishedLabel = /הסתיים|סיום|הארכה|פנדלים|final|\bft\b|\baet\b|\bpen\b/i.test(stTxt);
     const validScores = g.homeCompetitor?.score >= 0 && g.awayCompetitor?.score >= 0;
-    const canBeFinished = sg === 4 && validScores && (koMs === 0 || (Date.now() - koMs >= 90 * 60 * 1000));
-    const desiredStatus = sg === 3 ? 'live' : canBeFinished ? 'finished' : 'upcoming';
+    const canBeFinished = sg === 4 && validScores && !isSuspended && !isPostponed && hasFinishedLabel && (koMs === 0 || (Date.now() - koMs >= 90 * 60 * 1000));
+    const desiredStatus = (sg === 3 || (sg === 4 && isSuspended && validScores)) ? 'live' : canBeFinished ? 'finished' : 'upcoming';
     const hScore = (desiredStatus === 'live' || desiredStatus === 'finished') && g.homeCompetitor?.score >= 0 ? Math.round(g.homeCompetitor.score) : null;
     const aScore = (desiredStatus === 'live' || desiredStatus === 'finished') && g.awayCompetitor?.score >= 0 ? Math.round(g.awayCompetitor.score) : null;
-    const minute = desiredStatus === 'live' ? (g.gameTimeDisplay || g.statusText || 'חי') : null;
+    const minute = desiredStatus === 'live' ? (isSuspended ? 'מושהה' : (g.gameTimeDisplay || g.statusText || 'חי')) : null;
     const dateLabel = kickoffIso && fix.tbdTime ? formatHebrewKickoffLabel(kickoffIso) : null;
 
     const needsOvUpdate =
