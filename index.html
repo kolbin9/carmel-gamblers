@@ -4782,6 +4782,9 @@
 
           const sg = Number(g.statusGroup); // 3=live, 4=finished
           if (sg !== 3 && sg !== 4) continue;
+          const koMs = (g.startTime || m.kickoffISO) ? new Date(g.startTime || m.kickoffISO).getTime() : 0;
+          const tooEarlyToFinish = sg === 4 && koMs > 0 && (Date.now() - koMs < 90 * 60 * 1000);
+          if (sg === 4 && (tooEarlyToFinish || g.homeCompetitor.score < 0 || g.awayCompetitor.score < 0)) continue;
           const newStatus = sg === 3 ? 'live' : 'finished';
           const newHome = g.homeCompetitor.score >= 0 ? Math.round(g.homeCompetitor.score) : 0;
           const newAway = g.awayCompetitor.score >= 0 ? Math.round(g.awayCompetitor.score) : 0;
