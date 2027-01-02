@@ -376,11 +376,23 @@ async function syncWinnerOddsAndLiveScores(players: any[], predMap: any, existin
     const hasFinishedLabel = /הסתיים|סיום|הארכה|פנדלים|final|\bft\b|\baet\b|\bpen\b/i.test(stTxt);
     const validScores = g.homeCompetitor?.score >= 0 && g.awayCompetitor?.score >= 0;
     const canBeFinished = sg === 4 && validScores && !isSuspended && !isPostponed && hasFinishedLabel && (koMs === 0 || (Date.now() - koMs >= 90 * 60 * 1000));
-    const desiredStatus = (sg === 3 || (sg === 4 && isSuspended && validScores)) ? 'live' : canBeFinished ? 'finished' : 'upcoming';
+    const desiredStatus = isPostponed
+      ? 'postponed'
+      : (sg === 3 || (sg === 4 && isSuspended && validScores))
+        ? 'live'
+        : canBeFinished
+          ? 'finished'
+          : 'upcoming';
     const hScore = (desiredStatus === 'live' || desiredStatus === 'finished') && g.homeCompetitor?.score >= 0 ? Math.round(g.homeCompetitor.score) : null;
     const aScore = (desiredStatus === 'live' || desiredStatus === 'finished') && g.awayCompetitor?.score >= 0 ? Math.round(g.awayCompetitor.score) : null;
-    const minute = desiredStatus === 'live' ? (isSuspended ? 'מושהה' : (g.gameTimeDisplay || g.statusText || 'חי')) : null;
-    const dateLabel = kickoffIso && fix.tbdTime ? formatHebrewKickoffLabel(kickoffIso) : null;
+    const minute = desiredStatus === 'live'
+      ? (isSuspended ? 'מושהה' : (g.gameTimeDisplay || g.statusText || 'חי'))
+      : (desiredStatus === 'postponed' ? 'נדחה' : null);
+
+    const currentKickoff = prevOv.kickoff_iso || fix.kickoffISO;
+    const kickoffChanged = Boolean(kickoffIso && kickoffIso !== currentKickoff);
+    const dateLabel = kickoffIso && (fix.tbdTime || kickoffChanged || prevOv.status === 'postponed') ? formatHebrewKickoffLabel(kickoffIso) : null;
+    const rescheduledBackToUpcoming = prevOv.status === 'postponed' && desiredStatus === 'upcoming' && sg === 2;
 
     const needsOvUpdate =
       (desiredStatus !== 'upcoming' &&
@@ -388,7 +400,8 @@ async function syncWinnerOddsAndLiveScores(players: any[], predMap: any, existin
           prevOv.home_score !== hScore ||
           prevOv.away_score !== aScore ||
           prevOv.minute !== minute)) ||
-      (fix.tbdTime && kickoffIso && prevOv.kickoff_iso !== kickoffIso);
+      rescheduledBackToUpcoming ||
+      (desiredStatus === 'upcoming' && kickoffChanged);
 
     if (needsOvUpdate) {
       if ((desiredStatus === 'live' || desiredStatus === 'finished') && prevOv.status !== 'live' && prevOv.status !== 'finished') {
