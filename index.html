@@ -677,6 +677,7 @@
     }
     function isMatchLocked(match) {
       if (!match) return true;
+      if (match.status === 'postponed') return false;
       if (match.status !== 'upcoming') return true;
       if (!match.tbdTime && match.kickoffISO && getNowMs() >= new Date(match.kickoffISO).getTime()) return true;
       return false;
@@ -1524,9 +1525,11 @@
                     ? `<span class="px-2 py-0.5 rounded-md bg-[#DC2626] text-white text-[11px] font-black">LIVE · ${m.minute || "64'"}</span>`
                     : (m.status === 'finished'
                       ? '<span class="px-2 py-0.5 rounded-md surface-sub text-[11px] font-bold" style="color:var(--text-muted)">סיום</span>'
-                      : (m.tbdTime
-                        ? '<span class="px-2 py-0.5 rounded-md surface-sub text-[11px] font-bold" style="color:var(--text-muted)">פתוח לניחוש</span>'
-                        : `<span data-countdown="${m.kickoffISO}" class="px-2 py-1 rounded-lg surface-sub text-[11px] font-bold tabular-nums" style="color:var(--amber-text)">${p.days}י׳ · ${p.hours}:${p.mins}:${p.secs}</span>`))
+                      : (m.status === 'postponed'
+                        ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold" style="background:var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)">⏸️ נדחה · מועד ייקבע</span>'
+                        : (m.tbdTime
+                          ? '<span class="px-2 py-0.5 rounded-md surface-sub text-[11px] font-bold" style="color:var(--text-muted)">פתוח לניחוש</span>'
+                          : `<span data-countdown="${m.kickoffISO}" class="px-2 py-1 rounded-lg surface-sub text-[11px] font-bold tabular-nums" style="color:var(--amber-text)">${p.days}י׳ · ${p.hours}:${p.mins}:${p.secs}</span>`)))
                   }
                 </div>
               </div>
@@ -2253,8 +2256,9 @@
         const active = m.id === match.id;
         const isLive = m.status === 'live';
         const isFin = m.status === 'finished';
+        const isPostponed = m.status === 'postponed';
         const predCount = Object.keys(m.predictions || {}).length;
-        const shortTime = m.tbdTime ? 'שעה תיקבע' : (m.dateLabel.split('·')[1] || m.dateLabel).trim();
+        const shortTime = isPostponed ? 'נדחה' : (m.tbdTime ? 'שעה תיקבע' : (m.dateLabel.split('·')[1] || m.dateLabel).trim());
         const shortDay = (m.dateLabel.split('·')[0] || '').trim();
         const viewerOutcome = getViewerMatchOutcome(m);
         const pillColor = getOutcomePillBg(viewerOutcome, isFin);
@@ -2264,16 +2268,20 @@
             ? getOutcomeFrameStyle(viewerOutcome, true)
             : (isLive
               ? 'border:2px solid #EF4444;box-shadow:0 6px 20px rgba(239,68,68,0.16);'
-              : 'border:2px solid #16A34A;box-shadow:0 6px 20px rgba(22,163,74,0.13);');
+              : (isPostponed
+                ? 'border:2px solid #F59E0B;box-shadow:0 6px 20px rgba(245,158,11,0.14);'
+                : 'border:2px solid #16A34A;box-shadow:0 6px 20px rgba(22,163,74,0.13);'));
           const topBadge = isLive
             ? `<span class="inline-flex items-center gap-1 text-[11px] font-black text-[#EF4444]"><span class="w-1.5 h-1.5 rounded-full bg-[#EF4444] animate-pulse"></span>חי · ${m.minute || "64'"}</span>`
             : (isFin
               ? `<span class="text-[11px] font-extrabold" style="color:var(--green-text)">הסתיים · מחזור ${m.round}</span>`
-              : `<span class="text-[11px] font-bold" style="color:var(--text-muted)">${shortDay} · ${shortTime}</span>`);
+              : (isPostponed
+                ? `<span class="text-[11px] font-extrabold" style="color:var(--amber-text)">⏸️ נדחה · מועד ייקבע</span>`
+                : `<span class="text-[11px] font-bold" style="color:var(--text-muted)">${shortDay} · ${shortTime}</span>`));
 
-          const scorePill = (isLive || isFin)
+          const scorePill = (isLive || isFin) && m.result
             ? `<div class="inline-flex items-center justify-center min-w-[96px] px-4 py-1.5 rounded-xl ${pillColor} text-base font-black tabular-nums shadow-sm" dir="ltr">${m.result.away} : ${m.result.home}</div>`
-            : `<div class="inline-flex items-center justify-center gap-1.5 min-w-[110px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold" style="background:var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)"><span>🔒</span><span>${predCount}/7 ניחשו</span></div>`;
+            : `<div class="inline-flex items-center justify-center gap-1.5 min-w-[110px] px-3 py-1.5 rounded-xl text-[11px] font-extrabold" style="background:${isPostponed ? 'var(--amber-soft);border:1px solid var(--amber-border);color:var(--amber-text)' : 'var(--green-soft);border:1px solid var(--green-border);color:var(--green-text)'}"><span>${isPostponed ? '⏸️' : '🔒'}</span><span>${predCount}/7 ניחשו</span></div>`;
 
           const mChs = getMatchChallenges(m);
           const heroChPill = mChs.length > 0
@@ -2322,9 +2330,9 @@
 
         // Adjacent compact preview card (Tiko-inspired staggered crests + score/time pill + viewer-outcome border & score color if live/finished)
         const adjChs = getMatchChallenges(m);
-        const miniPill = (isLive || isFin)
+        const miniPill = (isLive || isFin) && m.result
           ? `<div class="min-w-[68px] px-2.5 py-1 rounded-lg ${pillColor} text-xs font-black tabular-nums text-center" dir="ltr">${m.result.away} : ${m.result.home}</div>`
-          : `<div class="min-w-[68px] px-2 py-1 rounded-lg surface-sub text-[11px] font-extrabold text-center tabular-nums" style="color:var(--text-body)">${shortTime}</div>`;
+          : `<div class="min-w-[68px] px-2 py-1 rounded-lg surface-sub text-[11px] font-extrabold text-center tabular-nums" style="color:${isPostponed ? 'var(--amber-text)' : 'var(--text-body)'}">${shortTime}</div>`;
 
         const adjBorder = viewerOutcome
           ? getOutcomeFrameStyle(viewerOutcome, false)
@@ -4522,6 +4530,8 @@
             m.updatedAt = o.updated_at || null;
             if (o.home_score !== null && o.away_score !== null) {
               m.result = { home: Number(o.home_score), away: Number(o.away_score) };
+            } else {
+              m.result = null;
             }
             if (o.kickoff_iso) { m.kickoffISO = o.kickoff_iso; m.tbdTime = false; }
             if (o.date_label) m.dateLabel = o.date_label;
@@ -4781,14 +4791,24 @@
           if (!m) continue;
 
           const sg = Number(g.statusGroup); // 3=live, 4=finished (or suspended/postponed!)
-          if (sg !== 3 && sg !== 4) continue;
           const stTxt = `${g.statusText || ''} ${g.shortStatusText || ''}`;
           const isSuspended = /מושהה|הופסק|עצור|suspend|interrupt|delay/i.test(stTxt);
           const isPostponed = /נדחה|בוטל|postpon|cancel|abandon/i.test(stTxt);
+          if (isPostponed) {
+            if (m.status !== 'postponed' || m.result !== null) {
+              m.status = 'postponed';
+              m.result = null;
+              m.minute = 'נדחה';
+              changed = true;
+              sbSyncMatchOverride(m);
+            }
+            continue;
+          }
+          if (sg !== 3 && sg !== 4) continue;
           const hasFinishedLabel = /הסתיים|סיום|הארכה|פנדלים|final|\bft\b|\baet\b|\bpen\b/i.test(stTxt);
           const validScores = g.homeCompetitor.score >= 0 && g.awayCompetitor.score >= 0;
           const koMs = (g.startTime || m.kickoffISO) ? new Date(g.startTime || m.kickoffISO).getTime() : 0;
-          const trulyFinished = sg === 4 && validScores && !isSuspended && !isPostponed && hasFinishedLabel && (koMs === 0 || Date.now() - koMs >= 90 * 60 * 1000);
+          const trulyFinished = sg === 4 && validScores && !isSuspended && hasFinishedLabel && (koMs === 0 || Date.now() - koMs >= 90 * 60 * 1000);
           if (sg === 4 && !trulyFinished && !(isSuspended && validScores)) continue;
           const newStatus = (sg === 3 || (sg === 4 && isSuspended)) ? 'live' : 'finished';
           const newHome = g.homeCompetitor.score >= 0 ? Math.round(g.homeCompetitor.score) : 0;
@@ -4800,7 +4820,7 @@
           const diffMin = m.minute !== newMin;
 
           if (diffStatus || diffScore || diffMin) {
-            if (m.status === 'upcoming') {
+            if (m.status === 'upcoming' || m.status === 'postponed') {
               applyAutoGuessesForMatch(m, true);
             }
             m.status = newStatus;
